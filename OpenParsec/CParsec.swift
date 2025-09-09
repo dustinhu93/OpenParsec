@@ -7,17 +7,17 @@ class ParsecResolution : Hashable {
 	var width : Int
 	var height : Int
 	var desc : String
-	private init(width: Int, height: Int, desc: String) {
+	internal init(width: Int, height: Int, desc: String) {
 		self.height = height
 		self.width = width
 		self.desc = desc
 	}
 	
-	static func == (lhs: ParsecResolution, rhs: ParsecResolution) -> Bool {
+	public static func == (lhs: ParsecResolution, rhs: ParsecResolution) -> Bool {
 		ObjectIdentifier(lhs) == ObjectIdentifier(rhs)
 	}
 
-	func hash(into hasher: inout Hasher) {
+	public func hash(into hasher: inout Hasher) {
 		hasher.combine(ObjectIdentifier(self))
 	}
 	

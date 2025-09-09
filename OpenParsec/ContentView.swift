@@ -11,10 +11,12 @@ enum ViewType
 struct ContentView:View
 {
 	@State var curView:ViewType = .login
+	@StateObject private var externalDisplayManager = ExternalDisplayManager()
+
 
 	let defaultTransition = AnyTransition.move(edge:.trailing)
 
-	var body:some View
+	var body: some View
 	{
 		ZStack()
 		{
@@ -27,12 +29,14 @@ struct ContentView:View
 						.transition(defaultTransition)
 				case .parsec:
 					ParsecView(self)
-			case .test:
-				TestView(self)
-			 }
+						.environmentObject(externalDisplayManager)  // Add this line
+				case .test:
+					TestView(self)
+			}
 		}
 		.onAppear(perform:initApp)
 		.background(Rectangle().fill(Color.black).edgesIgnoringSafeArea(.all))
+		.environmentObject(externalDisplayManager)  // Add this line
 	}
 
 	func initApp()

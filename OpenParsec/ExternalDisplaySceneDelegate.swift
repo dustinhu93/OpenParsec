@@ -1,0 +1,40 @@
+import UIKit
+import SwiftUI
+
+class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
+    
+    var window: UIWindow?
+    
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        
+        // Only handle external displays
+        if windowScene.screen == UIScreen.main { return }
+        
+        // Create external display content
+        let externalView = ExternalDisplayView()
+        let hostingController = UIHostingController(rootView: externalView)
+        
+        window = UIWindow(windowScene: windowScene)
+        window?.rootViewController = hostingController
+        window?.makeKeyAndVisible()
+        
+        // Notify the main app that external display is connected
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: Notification.Name("ExternalDisplayConnected"),
+                object: windowScene
+            )
+        }
+    }
+    
+    func sceneDidDisconnect(_ scene: UIScene) {
+        // Notify the main app that external display is disconnected
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: Notification.Name("ExternalDisplayDisconnected"),
+                object: scene
+            )
+        }
+    }
+}

@@ -29,6 +29,7 @@ class ParsecViewController :UIViewController {
 	
 	var keyboardAccessoriesView : UIView?
 	var keyboardHeight : CGFloat = 0.0
+	var isOnExternalDisplay: Bool = false
 	
 	override var prefersPointerLocked: Bool {
 		return true

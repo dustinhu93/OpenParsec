@@ -10,7 +10,6 @@ struct ParsecStatusBar : View {
 	let timer = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 	
 	var body: some View {
-		// Overlay elements
 		if showMenu
 		{
 			VStack()
@@ -39,7 +38,7 @@ struct ParsecStatusBar : View {
 	{
 		if showDCAlert
 		{
-			return // no need to poll if we aren't connected anymore
+			return
 		}
 		
 		var pcs = ParsecClientStatus()
@@ -52,8 +51,6 @@ struct ParsecStatusBar : View {
 			return
 		}
 
-		// FIXME: This may cause memory leak?
-		
 		if showMenu
 		{
 			let str = String.fromBuffer(&pcs.decoder.0.name.0, length:16)
@@ -65,25 +62,23 @@ struct ParsecStatusBar : View {
 struct ParsecView:View
 {
 	var controller:ContentView?
+	@EnvironmentObject var externalDisplayManager: ExternalDisplayManager
 	
 	@State var showDCAlert:Bool = false
 	@State var DCAlertText:String = "Disconnected (reason unknown)"
-    @State var metricInfo:String = "Loading..."
+	@State var metricInfo:String = "Loading..."
 	
 	@State var hideOverlay:Bool = false
 	@State var showMenu:Bool = false
 
 	@State var muted:Bool = false
-    @State var preferH265:Bool = true
+	@State var preferH265:Bool = true
 	@State var constantFps = false
 	
 	@State var resolutions : [ParsecResolution]
 	@State var bitrates : [Int]
 	
 	var parsecViewController : ParsecViewController!
-	
-	
-	//@State var showDisplays:Bool = false
 	
 	init(_ controller:ContentView?)
 	{
@@ -97,10 +92,32 @@ struct ParsecView:View
 	{
 		ZStack()
 		{
-			
-			UIViewControllerWrapper(self.parsecViewController)
+			// Show video on main device only if external display is NOT connected
+			if !externalDisplayManager.isExternalDisplayConnected {
+				UIViewControllerWrapper(self.parsecViewController)
+					.zIndex(1)
+					.prefersPersistentSystemOverlaysHidden()
+			} else {
+				// Show placeholder on main device when external display is active
+				VStack {
+					Image("IconTransparent")
+						.resizable()
+						.aspectRatio(contentMode: .fit)
+						.frame(width: 100, height: 100)
+					
+					Text("Stream active on external display")
+						.foregroundColor(.white)
+						.font(.title2)
+						.padding()
+					
+					Text("Use this device for controls")
+						.foregroundColor(.gray)
+						.font(.body)
+				}
+				.frame(maxWidth: .infinity, maxHeight: .infinity)
+				.background(Color.black)
 				.zIndex(1)
-				.prefersPersistentSystemOverlaysHidden()
+			}
 			
 			ParsecStatusBar(showMenu: $showMenu, showDCAlert: $showDCAlert, DCAlertText: $DCAlertText)
 			
@@ -130,10 +147,25 @@ struct ParsecView:View
 						.padding()
 						.edgesIgnoringSafeArea(.all)
 						Spacer()
+						
+						// External display indicator
+						if externalDisplayManager.isExternalDisplayConnected {
+							HStack {
+								Image(systemName: "tv")
+								Text("External Display Active")
+							}
+							.padding(.horizontal, 12)
+							.padding(.vertical, 6)
+							.background(Color.green.opacity(0.8))
+							.foregroundColor(.white)
+							.cornerRadius(20)
+							.font(.caption)
+							.padding()
+						}
 					}
 				}
 				if showMenu
-				{	
+				{
 					HStack()
 					{
 						VStack(spacing:3)
@@ -219,7 +251,6 @@ struct ParsecView:View
 						.frame(maxWidth:175)
 						.cornerRadius(8)
 						.padding(.horizontal)
-						//.edgesIgnoringSafeArea(.all)
 						Spacer()
 					}
 				}
@@ -234,7 +265,6 @@ struct ParsecView:View
 		}
 		.onAppear(perform:post)
 		.edgesIgnoringSafeArea(.all)
-
 	}
 	
 	func post()
@@ -242,17 +272,34 @@ struct ParsecView:View
 		CParsec.applyConfig()
 		CParsec.setMuted(muted)
 		
-		// set client resolution
-		let screenSize: CGSize = self.parsecViewController.view.frame.size
-		let scaleFactor = UIScreen.main.nativeScale
-		ParsecResolution.resolutions[1].width = Int(screenSize.width * scaleFactor)
-		ParsecResolution.resolutions[1].height = Int(screenSize.height * scaleFactor)
-		
+		configureDisplayResolution()
 		getHostUserData()
 		
 		hideOverlay = SettingsHandler.noOverlay
+		
+		// Update external display with stream
+		externalDisplayManager.updateVideoStream(parsecViewController)
 	}
 	
+	private func configureDisplayResolution() {
+		let screenSize: CGSize
+		let scaleFactor: CGFloat
+		
+		if externalDisplayManager.isExternalDisplayConnected {
+			screenSize = externalDisplayManager.externalDisplayBounds.size
+			scaleFactor = UIScreen.screens.first(where: { $0 != UIScreen.main })?.scale ?? UIScreen.main.scale
+			print("Configuring for external display: \(screenSize.width)x\(screenSize.height) @ \(scaleFactor)x")
+		} else {
+			screenSize = self.parsecViewController.view.frame.size
+			scaleFactor = UIScreen.main.nativeScale
+			print("Configuring for main display: \(screenSize.width)x\(screenSize.height) @ \(scaleFactor)x")
+		}
+		
+		ParsecResolution.resolutions[1].width = Int(screenSize.width * scaleFactor)
+		ParsecResolution.resolutions[1].height = Int(screenSize.height * scaleFactor)
+		ParsecResolution.resolutions[1].desc = externalDisplayManager.isExternalDisplayConnected ?
+			"External Display Resolution" : "Client Resolution"
+	}
 	
 	func disableOverlay()
 	{
@@ -265,31 +312,6 @@ struct ParsecView:View
 		muted.toggle()
 		CParsec.setMuted(muted)
 	}
-	
-	/*func genDisplaySheet() -> ActionSheet
-	{
-		let len:Int = 16
-		var outputs = [ParsecOutput?](repeating:nil, count:len)
-		ParsecGetOutputs(&outputs, UInt32(len))
-		print("Listing \(outputs.count) displays")
-
-		func getDeviceName(_ output:ParsecOutput) -> String
-		{
-			return withUnsafePointer(to:output.device)
-			{
-				$0.withMemoryRebound(to:UInt8.self, capacity:MemoryLayout.size(ofValue:$0))
-				{
-					String(cString:$0)
-				}
-			}
-		}
-
-		let buttons = outputs.enumerated().map
-		{ i, output in
-			Alert.Button.default(Text("\(i) - \(getDeviceName(output))"), action:{print("Selected device \(i)")})
-		}
-		return ActionSheet(title:Text("Select a Display:"), buttons:buttons + [Alert.Button.cancel()])
-	}*/
 	
 	func disconnect()
 	{
@@ -329,10 +351,8 @@ struct ParsecView:View
 		CParsec.sendUserData(type: .getVideoConfig, message: data)
 		CParsec.sendUserData(type: .getAdapterInfo, message: data)
 	}
-
 }
 
-// from https://github.com/utmapp/UTM/blob/117e3a962f2f46f7d847632d65fa7a85a2bb0cfa/Platform/iOS/VMWindowView.swift#L314
 private extension View {
 	func prefersPersistentSystemOverlaysHidden() -> some View {
 		if #available(iOS 16, *) {
