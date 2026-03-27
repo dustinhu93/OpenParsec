@@ -455,12 +455,10 @@ extension ParsecViewController : UIKeyInput, UITextInputTraits {
 		buttonStackView.spacing = 8
 		buttonStackView.translatesAutoresizingMaskIntoConstraints = false
 
-		let windowsBarButton = createKeyboardButton(displayText: "⌘", keyText: "LGUI", isToggleable: true)
-		let tabBarButton = createKeyboardButton(displayText: "⇥", keyText: "TAB", isToggleable: false)
-		let shiftBarButton = createKeyboardButton(displayText: "⇧", keyText: "SHIFT", isToggleable: true)
-		let escapeBarButton = createKeyboardButton(displayText: "⎋", keyText: "UIKeyInputEscape", isToggleable: false)
-		let controlBarButton = createKeyboardButton(displayText: "⌃", keyText: "CONTROL", isToggleable: true)
-		let altBarButton = createKeyboardButton(displayText: "⌥", keyText: "LALT", isToggleable: true)
+		let windowsBarButton = createKeyboardButton(displayText: "Cmd", keyText: "LGUI", isToggleable: true)
+		let escapeBarButton = createKeyboardButton(displayText: "Esc", keyText: "UIKeyInputEscape", isToggleable: false)
+		let controlBarButton = createKeyboardButton(displayText: "Ctrl", keyText: "CONTROL", isToggleable: true)
+		let altBarButton = createKeyboardButton(displayText: "Alt", keyText: "LALT", isToggleable: true)
 		let deleteBarButton = createKeyboardButton(displayText: "Del", keyText: "DELETE", isToggleable: false)
 		let f1Button = createKeyboardButton(displayText: "F1", keyText: "F1", isToggleable: false)
 		let f2Button = createKeyboardButton(displayText: "F2", keyText: "F2", isToggleable: false)
@@ -480,7 +478,7 @@ extension ParsecViewController : UIKeyInput, UITextInputTraits {
 		let rightButton = createKeyboardButton(displayText: "→", keyText: "RIGHT", isToggleable: false)
 		
 
-		let buttons = [windowsBarButton, escapeBarButton, tabBarButton, shiftBarButton, controlBarButton, altBarButton, deleteBarButton,
+		let buttons = [windowsBarButton, escapeBarButton, controlBarButton, altBarButton, deleteBarButton,
 					   f1Button, f2Button, f3Button, f4Button, f5Button, f6Button, f7Button, f8Button, f9Button, f10Button, f11Button, f12Button,
 								   upButton, downButton, leftButton, rightButton
 		]
@@ -639,7 +637,11 @@ extension ParsecViewController : UIKeyInput, UITextInputTraits {
 	}
 	
 	@objc func showKeyboard() {
-		becomeFirstResponder()
+		// Dispatch async so any button tap that triggered this call finishes
+		// resigning first responder before we claim it back.
+		DispatchQueue.main.async {
+			self.becomeFirstResponder()
+		}
 	}
 	
 }

@@ -103,6 +103,25 @@ struct ParsecView:View
 				ExternalActiveOverlay(metricInfo: metricInfo)
 					.zIndex(2)
 					.allowsHitTesting(false)
+
+				// Keyboard button — tappable on top of the non-interactive overlay.
+				VStack {
+					Spacer()
+					HStack {
+						Spacer()
+						Button(action: { parsecViewController.showKeyboard() }) {
+							Image(systemName: "keyboard")
+								.font(.system(size: 22))
+								.foregroundColor(.white.opacity(0.8))
+								.padding(16)
+								.background(Color.white.opacity(0.12))
+								.clipShape(Circle())
+						}
+						.padding(.trailing, 24)
+						.padding(.bottom, 32)
+					}
+				}
+				.zIndex(3)
 			}
 			
 			ParsecStatusBar(showMenu: $showMenu, metricInfo: $metricInfo, showDCAlert: $showDCAlert, DCAlertText: $DCAlertText)
