@@ -111,9 +111,11 @@ class GamepadController {
 			}
 		}
 	}
-	
+
 	@objc func didMouseConnectController(_ notification: Notification) {
 		self.registerMouseHandler()
+		// Re-trigger pointer lock evaluation so iOS captures the mouse for relative delta events.
+		viewController.setNeedsUpdateOfPrefersPointerLocked()
 	}
 	
 	@objc func didMouseDisconnectController(_ notification: Notification) {

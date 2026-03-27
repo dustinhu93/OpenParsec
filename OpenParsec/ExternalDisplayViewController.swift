@@ -2,13 +2,14 @@ import UIKit
 import ParsecSDK
 
 class ExternalDisplayViewController: UIViewController {
-	private let mainParsecVC: ParsecViewController
+	private var mainParsecVC: ParsecViewController
 	private var glkView: ParsecPlayground!
-	private var gamePadController: GamepadController!
 	private var touchController: TouchController!
 	private var u: UIImageView?
 	private var lastImg: CGImage?
 	private var lastLongPressPoint: CGPoint = CGPoint()
+	// Screen scale of the external display, used to convert pixel coordinates to UIKit points.
+	private var externalDisplayScale: CGFloat = 1.0
 	
 	override var prefersPointerLocked: Bool {
 		return true
@@ -33,9 +34,12 @@ class ExternalDisplayViewController: UIViewController {
 		self.glkView = ParsecGLKViewController(viewController: self, updateImage: updateImage)
 		self.glkView.viewDidLoad()
 		
-		self.gamePadController = GamepadController(viewController: self)
+		// GamepadController (including GCMouse) is intentionally NOT created here.
+		// The main ParsecViewController already registers global GCMouse/gamepad handlers
+		// via NotificationCenter, so creating a second GamepadController would overwrite
+		// those handlers. Mouse/gamepad input works for both displays through the single
+		// shared GamepadController on the main VC.
 		self.touchController = TouchController(viewController: self)
-		self.gamePadController.viewDidLoad()
 		self.touchController.viewDidLoad()
 		
 		u = UIImageView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
@@ -52,22 +56,49 @@ class ExternalDisplayViewController: UIViewController {
 		
 		setupGestureRecognizers()
 		updateExternalDisplaySize()
-		
-		NotificationCenter.default.post(name: Notification.Name("ExternalDisplayDidBecomeActive"), object: nil)
 	}
 	
 	override func viewWillDisappear(_ animated: Bool) {
 		super.viewWillDisappear(animated)
 		NotificationCenter.default.post(name: Notification.Name("ExternalDisplayDidBecomeInactive"), object: nil)
+		// Do NOT clean up the GL context here. On a hot-unplug the external window goes away
+		// but the hostingController (and this VC) may be kept alive and reused on re-plug.
+		// GL cleanup only happens in reinitGLContext() (new session) or when the session ends.
+	}
+
+	/// Called by ExternalParsecWrapper when the session is relaunched with a new ParsecViewController.
+	/// Tears down the old GL context and reinitialises it to avoid conflicts between sessions.
+	func update(mainParsecVC: ParsecViewController) {
+		guard mainParsecVC !== self.mainParsecVC else { return }
+		self.mainParsecVC = mainParsecVC
+		reinitGLContext()
+	}
+
+	private func reinitGLContext() {
+		// Tear down the old GL context cleanly before creating a new one.
+		glkView.cleanUp()
+		// Reinitialise with a fresh EAGLContext for the new session.
+		glkView = ParsecGLKViewController(viewController: self, updateImage: updateImage)
+		glkView.viewDidLoad()
+		updateExternalDisplaySize()
 	}
 	
 	func updateExternalDisplaySize() {
-		guard let window = view.window else { return }
-		
-		let screen = window.screen  // This is not optional in iOS 13+
+		// Prefer the window's screen for accuracy. On replug viewDidAppear may fire before
+		// the new external window is set, so fall back to any connected non-main screen.
+		let screen: UIScreen
+		if let windowScreen = view.window?.screen, windowScreen != UIScreen.main {
+			screen = windowScreen
+		} else if let externalScreen = UIScreen.screens.first(where: { $0 != UIScreen.main }) {
+			screen = externalScreen
+		} else {
+			return
+		}
+
 		let bounds = screen.bounds
 		let scale = screen.scale
-		
+		externalDisplayScale = scale
+
 		glkView.updateSize(width: bounds.width, height: bounds.height)
 		CParsec.setFrame(bounds.width, bounds.height, scale)
 		
@@ -80,13 +111,15 @@ class ExternalDisplayViewController: UIViewController {
 				u!.image = UIImage(cgImage: CParsec.mouseInfo.cursorImg!)
 				lastImg = CParsec.mouseInfo.cursorImg!
 			}
-			
-			u?.frame = CGRect(
-				x: Int(CParsec.mouseInfo.mouseX) - Int(Float(CParsec.mouseInfo.cursorHotX) * SettingsHandler.cursorScale),
-				y: Int(CParsec.mouseInfo.mouseY) - Int(Float(CParsec.mouseInfo.cursorHotY) * SettingsHandler.cursorScale),
-				width: Int(Float(CParsec.mouseInfo.cursorWidth) * SettingsHandler.cursorScale),
-				height: Int(Float(CParsec.mouseInfo.cursorHeight) * SettingsHandler.cursorScale)
-			)
+
+			// mouseX/Y and cursor dimensions from Parsec are in pixels (host render resolution).
+			// Divide by externalDisplayScale to convert to UIKit points for this screen.
+			let s = Float(externalDisplayScale)
+			let cursorX = Int(Float(CParsec.mouseInfo.mouseX) / s) - Int(Float(CParsec.mouseInfo.cursorHotX) * SettingsHandler.cursorScale / s)
+			let cursorY = Int(Float(CParsec.mouseInfo.mouseY) / s) - Int(Float(CParsec.mouseInfo.cursorHotY) * SettingsHandler.cursorScale / s)
+			let cursorW = Int(Float(CParsec.mouseInfo.cursorWidth) * SettingsHandler.cursorScale / s)
+			let cursorH = Int(Float(CParsec.mouseInfo.cursorHeight) * SettingsHandler.cursorScale / s)
+			u?.frame = CGRect(x: cursorX, y: cursorY, width: cursorW, height: cursorH)
 		} else {
 			u?.image = nil
 		}
@@ -99,6 +132,13 @@ class ExternalDisplayViewController: UIViewController {
 			parent.setChildViewControllerForPointerLock(self)
 		}
 		updateExternalDisplaySize()
+		// Restart the GLKViewController render loop now that the view is window-attached.
+		// GLKViewController's CADisplayLink only fires when the view is in a live window,
+		// so we re-parent the child VC here to ensure the loop starts.
+		glkView.viewDidAppear()
+		// Post after the view is in the window so the main renderer can correctly
+		// check window.screen before deciding to stop rendering.
+		NotificationCenter.default.post(name: Notification.Name("ExternalDisplayDidBecomeActive"), object: nil)
 	}
 	
 	override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {

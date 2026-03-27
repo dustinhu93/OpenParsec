@@ -580,6 +580,10 @@ struct MainView:View
 		connectingToName = who.hostname
 		withAnimation { isConnecting = true }
 
+		// Remember which host we are connecting to for per-host session settings.
+		SettingsHandler.currentHostPeerID = who.id
+		SettingsHandler.loadForHost(who.id)
+
 		var status = CParsec.connect(who.id)
 
 		// Polling status

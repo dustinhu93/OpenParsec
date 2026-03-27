@@ -13,6 +13,7 @@ import ParsecSDK
 protocol ParsecPlayground {
 	init(viewController: UIViewController, updateImage: @escaping () -> Void)
 	func viewDidLoad()
+	func viewDidAppear()
 	func cleanUp()
 	func updateSize(width: CGFloat, height: CGFloat)
 }
@@ -26,7 +27,11 @@ class ParsecViewController :UIViewController {
 	var lastImg: CGImage?
 	
 	var lastLongPressPoint : CGPoint = CGPoint()
-	
+
+	// Tracks per-key repeat timers for held physical keyboard keys.
+	// Key: UIKey identity (using keyCode + modifierFlags); Value: (event, timer)
+	private var keyRepeatTimers: [String: Timer] = [:]
+
 	var keyboardAccessoriesView : UIView?
 	var keyboardHeight : CGFloat = 0.0
 	var isOnExternalDisplay: Bool = false
@@ -129,27 +134,54 @@ class ParsecViewController :UIViewController {
 			name: UIResponder.keyboardWillHideNotification,
 			object: nil
 		)
+
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(externalDisplayDidBecomeActive),
+			name: Notification.Name("ExternalDisplayDidBecomeActive"),
+			object: nil
+		)
+
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(externalDisplayDidBecomeInactive),
+			name: Notification.Name("ExternalDisplayDidBecomeInactive"),
+			object: nil
+		)
 		
 	}
 	
 	override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
 		super.viewWillTransition(to: size, with: coordinator)
-		
+
+		// When an external display is active it owns the Parsec frame size.
+		// Ignore internal display rotation so the external feed is not resized.
+		guard !isOnExternalDisplay else { return }
+
 		let h = size.height
 		let w = size.width
-		
+
 		self.glkView.updateSize(width: w, height: h)
 		CParsec.setFrame(w, h, UIScreen.main.scale)
+	}
+
+	/// Called after an external display is unplugged to restore the GL frame to internal
+	/// display dimensions. Without this the frame stays sized for the external display.
+	func reconfigureForInternalDisplay() {
+		let bounds = UIScreen.main.bounds
+		glkView?.updateSize(width: bounds.width, height: bounds.height)
+		CParsec.setFrame(bounds.width, bounds.height, UIScreen.main.scale)
 	}
 	
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
+		glkView.viewDidAppear()
 		if let parent = parent {
 			parent.setChildForHomeIndicatorAutoHidden(self)
 			parent.setChildViewControllerForPointerLock(self)
 		}
 	}
-	
+
 	override func viewWillDisappear(_ animated: Bool) {
 		super.viewWillDisappear(animated)
 		if let parent = parent {
@@ -158,23 +190,54 @@ class ParsecViewController :UIViewController {
 		}
 		NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillShowNotification, object: nil)
 		NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillHideNotification, object: nil)
+		NotificationCenter.default.removeObserver(self, name: Notification.Name("ExternalDisplayDidBecomeActive"), object: nil)
+		NotificationCenter.default.removeObserver(self, name: Notification.Name("ExternalDisplayDidBecomeInactive"), object: nil)
+		// Clean up GL context so it doesn't persist in the view hierarchy after navigation.
+		glkView?.cleanUp()
 	}
 	
 	
 	override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-		
 		for press in presses {
-			CParsec.sendKeyboardMessage(event:KeyBoardKeyEvent(input: press.key, isPressBegin: true) )
+			guard let key = press.key else { continue }
+			let keyEvent = KeyBoardKeyEvent(input: key, isPressBegin: true)
+			CParsec.sendKeyboardMessage(event: keyEvent)
+
+			// Start a repeat timer: 500ms initial delay, then fire every 33ms (~30Hz).
+			let timerKey = keyRepeatTimerKey(for: key)
+			keyRepeatTimers[timerKey]?.invalidate()
+			let repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+				guard let self = self else { return }
+				CParsec.sendKeyboardMessage(event: KeyBoardKeyEvent(input: key, isPressBegin: true))
+				let continuousTimer = Timer.scheduledTimer(withTimeInterval: 0.033, repeats: true) { [weak self] _ in
+					guard let self = self else { return }
+					// Only repeat if key is still held (timer still registered).
+					if self.keyRepeatTimers[timerKey] != nil {
+						CParsec.sendKeyboardMessage(event: KeyBoardKeyEvent(input: key, isPressBegin: true))
+					}
+				}
+				self.keyRepeatTimers[timerKey] = continuousTimer
+			}
+			keyRepeatTimers[timerKey] = repeatTimer
 		}
-		
 	}
-	
-	override func pressesEnded (_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-		
+
+	override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
 		for press in presses {
-			CParsec.sendKeyboardMessage(event:KeyBoardKeyEvent(input: press.key, isPressBegin: false) )
+			guard let key = press.key else { continue }
+			let timerKey = keyRepeatTimerKey(for: key)
+			keyRepeatTimers[timerKey]?.invalidate()
+			keyRepeatTimers.removeValue(forKey: timerKey)
+			CParsec.sendKeyboardMessage(event: KeyBoardKeyEvent(input: key, isPressBegin: false))
 		}
-		
+	}
+
+	override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+		pressesEnded(presses, with: event)
+	}
+
+	private func keyRepeatTimerKey(for key: UIKey) -> String {
+		return "\(key.keyCode.rawValue)_\(key.modifierFlags.rawValue)"
 	}
 	
 	@objc func keyboardWillShow(_ notification: Notification) {
@@ -186,6 +249,14 @@ class ParsecViewController :UIViewController {
 	
 	@objc func keyboardWillHide(_ notification: Notification) {
 		view.frame.origin.y = 0
+	}
+
+	@objc private func externalDisplayDidBecomeActive() {
+		isOnExternalDisplay = true
+	}
+
+	@objc private func externalDisplayDidBecomeInactive() {
+		isOnExternalDisplay = false
 	}
 	
 }
@@ -282,9 +353,9 @@ extension ParsecViewController : UIGestureRecognizerDelegate {
 			lastLongPressPoint = newLocation
 		}
 	}
-	
+
 }
-	
+
 extension ParsecViewController : UIPointerInteractionDelegate {
 	func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
 		return UIPointerStyle.hidden()

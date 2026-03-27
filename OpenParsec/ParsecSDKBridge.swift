@@ -55,6 +55,9 @@ class ParsecSDKBridge: ParsecService
 	public var pngCursor:Bool = false
 	var backgroundTaskRunning = true
 	var didSetResolution = false
+	private var backgroundItem1: DispatchWorkItem?
+	private var backgroundItem2: DispatchWorkItem?
+	private let backgroundStoppedSemaphore = DispatchSemaphore(value: 0)
 	
 	public var mouseInfo = MouseInfo()
 	
@@ -102,6 +105,7 @@ class ParsecSDKBridge: ParsecService
 		//parsecClientCfg.secret = ""
 		parsecClientCfg.pngCursor = false
 		
+		didSetResolution = false
 		self.startBackgroundTask()
 		
 		return ParsecClientConnect(_parsec, &parsecClientCfg, NetworkHandler.clinfo?.session_id, peerID)
@@ -109,9 +113,11 @@ class ParsecSDKBridge: ParsecService
 	
 	func disconnect()
 	{
+		// Wait for background threads to fully exit before clearing audio state,
+		// so no thread is mid-callback when audio_clear resets the queue.
+		stopBackgroundTasksAndWait()
 		audio_clear(&_audio)
 		ParsecClientDisconnect(_parsec)
-		backgroundTaskRunning = false
 	}
 	
 	func getStatus() -> ParsecStatus
@@ -471,26 +477,38 @@ class ParsecSDKBridge: ParsecService
 	}
 	
 	func startBackgroundTask(){
-	
-		
+		backgroundTaskRunning = true
+
 		let item1 = DispatchWorkItem {
 			while self.backgroundTaskRunning {
 				self.pollAudio()
 			}
-			
+			self.backgroundStoppedSemaphore.signal()
 		}
 
 		let item2 = DispatchWorkItem {
 			while self.backgroundTaskRunning {
 				self.pollEvent()
-	
-				
 			}
-			
+			self.backgroundStoppedSemaphore.signal()
 		}
-		let mainQueue = DispatchQueue.global()
-		mainQueue.async(execute: item1)
-		mainQueue.async(execute: item2)
+
+		backgroundItem1 = item1
+		backgroundItem2 = item2
+		let queue = DispatchQueue.global()
+		queue.async(execute: item1)
+		queue.async(execute: item2)
+	}
+
+	private func stopBackgroundTasksAndWait() {
+		guard backgroundItem1 != nil || backgroundItem2 != nil else { return }
+		backgroundTaskRunning = false
+		// pollAudio and pollEvent each have a 16ms timeout, so both threads
+		// will exit within ~16ms. Wait for both to signal before returning.
+		backgroundStoppedSemaphore.wait()
+		backgroundStoppedSemaphore.wait()
+		backgroundItem1 = nil
+		backgroundItem2 = nil
 	}
 	
 	func sendUserData(type: ParsecUserDataType, message: Data) {

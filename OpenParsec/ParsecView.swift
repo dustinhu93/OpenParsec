@@ -4,7 +4,7 @@ import Foundation
 
 struct ParsecStatusBar : View {
 	@Binding var showMenu : Bool
-	@State var metricInfo:String = "Loading..."
+	@Binding var metricInfo: String
 	@Binding var showDCAlert:Bool
 	@Binding var DCAlertText:String
 	let timer = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
@@ -51,11 +51,9 @@ struct ParsecStatusBar : View {
 			return
 		}
 
-		if showMenu
-		{
-			let str = String.fromBuffer(&pcs.decoder.0.name.0, length:16)
-			metricInfo = "Decode \(String(format:"%.2f", pcs.`self`.metrics.0.decodeLatency))ms    Encode \(String(format:"%.2f", pcs.`self`.metrics.0.encodeLatency))ms    Network \(String(format:"%.2f", pcs.`self`.metrics.0.networkLatency))ms    Bitrate \(String(format:"%.2f", pcs.`self`.metrics.0.bitrate))Mbps    \(pcs.decoder.0.h265 ? "H265" : "H264") \(pcs.decoder.0.width)x\(pcs.decoder.0.height) \(pcs.decoder.0.color444 ? "4:4:4" : "4:2:0") \(str)"
-		}
+		// Always update metricInfo so both the status bar and the external overlay can read it.
+		let str = String.fromBuffer(&pcs.decoder.0.name.0, length:16)
+		metricInfo = "Decode \(String(format:"%.2f", pcs.`self`.metrics.0.decodeLatency))ms    Encode \(String(format:"%.2f", pcs.`self`.metrics.0.encodeLatency))ms    Network \(String(format:"%.2f", pcs.`self`.metrics.0.networkLatency))ms    Bitrate \(String(format:"%.2f", pcs.`self`.metrics.0.bitrate))Mbps    \(pcs.decoder.0.h265 ? "H265" : "H264") \(pcs.decoder.0.width)x\(pcs.decoder.0.height) \(pcs.decoder.0.color444 ? "4:4:4" : "4:2:0") \(str)"
 	}
 }
 
@@ -92,37 +90,30 @@ struct ParsecView:View
 	{
 		ZStack()
 		{
-			// Show video on main device only if external display is NOT connected
-			if !externalDisplayManager.isExternalDisplayConnected {
-				UIViewControllerWrapper(self.parsecViewController)
-					.zIndex(1)
-					.prefersPersistentSystemOverlaysHidden()
-			} else {
-				// Show placeholder on main device when external display is active
-				VStack {
-					Image("IconTransparent")
-						.resizable()
-						.aspectRatio(contentMode: .fit)
-						.frame(width: 100, height: 100)
-					
-					Text("Stream active on external display")
-						.foregroundColor(.white)
-						.font(.title2)
-						.padding()
-					
-					Text("Use this device for controls")
-						.foregroundColor(.gray)
-						.font(.body)
-				}
-				.frame(maxWidth: .infinity, maxHeight: .infinity)
-				.background(Color.black)
+			// Always keep parsecViewController in the hierarchy so its gesture recognizers
+			// remain active — this lets the internal display act as a trackpad when an
+			// external display is connected.
+			UIViewControllerWrapper(self.parsecViewController)
 				.zIndex(1)
+				.prefersPersistentSystemOverlaysHidden()
+
+			if externalDisplayManager.isExternalDisplayConnected {
+				// Status overlay shown on the internal screen when feed is on external display.
+				// allowsHitTesting(false) passes all touches through to parsecViewController.
+				ExternalActiveOverlay(metricInfo: metricInfo)
+					.zIndex(2)
+					.allowsHitTesting(false)
 			}
 			
-			ParsecStatusBar(showMenu: $showMenu, showDCAlert: $showDCAlert, DCAlertText: $DCAlertText)
-			
-			VStack()
+			ParsecStatusBar(showMenu: $showMenu, metricInfo: $metricInfo, showDCAlert: $showDCAlert, DCAlertText: $DCAlertText)
+
+			VStack(spacing: 0)
 			{
+				// When the external display status overlay is shown, its two header rows
+				// occupy the top ~84pt. Push the icon below them to avoid overlap.
+				if externalDisplayManager.isExternalDisplayConnected {
+					Spacer().frame(height: 84)
+				}
 				if !hideOverlay
 				{
 					HStack()
@@ -147,21 +138,6 @@ struct ParsecView:View
 						.padding()
 						.edgesIgnoringSafeArea(.all)
 						Spacer()
-						
-						// External display indicator
-						if externalDisplayManager.isExternalDisplayConnected {
-							HStack {
-								Image(systemName: "tv")
-								Text("External Display Active")
-							}
-							.padding(.horizontal, 12)
-							.padding(.vertical, 6)
-							.background(Color.green.opacity(0.8))
-							.foregroundColor(.white)
-							.cornerRadius(20)
-							.font(.caption)
-							.padding()
-						}
 					}
 				}
 				if showMenu
@@ -270,11 +246,34 @@ struct ParsecView:View
 	func post()
 	{
 		CParsec.applyConfig()
+
+		muted = SettingsHandler.sessionMuted
 		CParsec.setMuted(muted)
-		
+
 		configureDisplayResolution()
 		getHostUserData()
-		
+
+		// Restore last session's overlay settings after requesting host data.
+		// Pre-mark resolution as set so the host's video-config reply does not
+		// overwrite our desired values when it arrives asynchronously.
+		let hasSessionResolution = SettingsHandler.sessionResolutionX > 0 && SettingsHandler.sessionResolutionY > 0
+		let hasSessionBitrate = SettingsHandler.sessionBitrate > 0
+		if hasSessionResolution || hasSessionBitrate || SettingsHandler.sessionConstantFps {
+			CParsec.markResolutionSet()
+			if hasSessionResolution {
+				DataManager.model.resolutionX = SettingsHandler.sessionResolutionX
+				DataManager.model.resolutionY = SettingsHandler.sessionResolutionY
+			}
+			if hasSessionBitrate {
+				DataManager.model.bitrate = SettingsHandler.sessionBitrate
+			}
+			if SettingsHandler.sessionConstantFps {
+				DataManager.model.constantFps = true
+				constantFps = true
+			}
+			CParsec.updateHostVideoConfig()
+		}
+
 		hideOverlay = SettingsHandler.noOverlay
 		
 		// Update external display with stream
@@ -315,8 +314,21 @@ struct ParsecView:View
 	
 	func disconnect()
 	{
+		// Persist the current overlay/session settings for this host before leaving.
+		if let peerID = SettingsHandler.currentHostPeerID {
+			SettingsHandler.sessionResolutionX = DataManager.model.resolutionX
+			SettingsHandler.sessionResolutionY = DataManager.model.resolutionY
+			SettingsHandler.sessionBitrate = DataManager.model.bitrate
+			SettingsHandler.sessionConstantFps = DataManager.model.constantFps
+			SettingsHandler.sessionMuted = muted
+			SettingsHandler.saveForHost(peerID)
+		}
+
 		CParsec.disconnect()
-		self.parsecViewController.glkView.cleanUp()
+
+		// Clear the stream from the external display so it shows the standby screen.
+		// GL cleanup happens in ParsecViewController.viewWillDisappear when the view is removed.
+		externalDisplayManager.updateVideoStream(nil)
 
 		if let c = controller
 		{
@@ -350,6 +362,62 @@ struct ParsecView:View
 		let data = "".data(using: .utf8)!
 		CParsec.sendUserData(type: .getVideoConfig, message: data)
 		CParsec.sendUserData(type: .getAdapterInfo, message: data)
+	}
+}
+
+/// Shown on the internal screen while the video feed is rendered on the external display.
+/// Displays live stream metrics and a trackpad usage hint.
+private struct ExternalActiveOverlay: View {
+	let metricInfo: String
+
+	var body: some View {
+		ZStack {
+			Color.black
+
+			VStack(spacing: 0) {
+				// Status bar at top
+				HStack {
+					Image(systemName: "tv.fill")
+						.font(.system(size: 13))
+					Text("External Display Active")
+						.font(.system(size: 13, weight: .semibold))
+					Spacer()
+				}
+				.padding(.horizontal, 16)
+				.padding(.vertical, 10)
+				.background(Color.white.opacity(0.08))
+
+				// Metrics
+				Text(metricInfo)
+					.font(.system(size: 11, design: .monospaced))
+					.foregroundColor(.white.opacity(0.75))
+					.multilineTextAlignment(.leading)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.horizontal, 16)
+					.padding(.vertical, 10)
+					.background(Color.white.opacity(0.04))
+
+				Spacer()
+
+				// Trackpad hint
+				VStack(spacing: 8) {
+					Image(systemName: "hand.point.up.left")
+						.font(.system(size: 36))
+						.foregroundColor(.white.opacity(0.35))
+					Text("Trackpad — swipe to move cursor")
+						.font(.caption)
+						.foregroundColor(.white.opacity(0.35))
+					Text("Two fingers to scroll  ·  Tap to click  ·  Two-finger tap to right-click")
+						.font(.caption2)
+						.foregroundColor(.white.opacity(0.25))
+						.multilineTextAlignment(.center)
+				}
+				.padding(.bottom, 48)
+			}
+		}
+		.frame(maxWidth: .infinity, maxHeight: .infinity)
+		.foregroundColor(.white)
+		.edgesIgnoringSafeArea(.all)
 	}
 }
 

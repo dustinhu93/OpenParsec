@@ -175,7 +175,7 @@ struct SettingsView:View
 		SettingsHandler.hideStatusBar = hideStatusBar
 		SettingsHandler.mouseSensitivity = mouseSensitivity
 		SettingsHandler.save()
-		
+
 		visible = false
 	}
 }

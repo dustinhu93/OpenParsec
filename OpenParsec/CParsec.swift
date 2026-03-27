@@ -165,6 +165,12 @@ class CParsec
 		parsecImpl.updateHostVideoConfig()
 	}
 
+	/// Marks the initial resolution as already set, preventing the first
+	/// host video-config reply from overwriting the desired session values.
+	static func markResolutionSet() {
+		(parsecImpl as? ParsecSDKBridge)?.didSetResolution = true
+	}
+
 	static func sendMouseMessage(_ button:ParsecMouseButton, _ x:Int32, _ y:Int32, _ pressed:Bool)
 	{
 		parsecImpl.sendMouseMessage(button, x, y, pressed)

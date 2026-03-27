@@ -11,7 +11,47 @@ struct SettingsHandler
 	public static var noOverlay:Bool = false
 	public static var hideStatusBar:Bool = true
 	public static var rightClickPosition:RightClickPosition = .firstFinger
-	
+
+	// The peer ID of the host currently connected (or most recently connected).
+	// Set by MainView before connecting so per-host settings can be saved on exit.
+	public static var currentHostPeerID: String? = nil
+
+	// MARK: - Per-host settings
+
+	private static func hostSettingsKey(_ peerID: String) -> String {
+		return "hostSettings_\(peerID)"
+	}
+
+	// MARK: - Overlay/session settings (saved per-host separately from app settings)
+	// These mirror DataManager.model values and are persisted when disconnecting.
+	public static var sessionResolutionX: Int = 0
+	public static var sessionResolutionY: Int = 0
+	public static var sessionBitrate: Int = 0
+	public static var sessionConstantFps: Bool = false
+	public static var sessionMuted: Bool = false
+
+	/// Saves the current overlay/session settings as the per-host defaults for the given peer.
+	public static func saveForHost(_ peerID: String) {
+		let dict: [String: Any] = [
+			"sessionResolutionX": sessionResolutionX,
+			"sessionResolutionY": sessionResolutionY,
+			"sessionBitrate": sessionBitrate,
+			"sessionConstantFps": sessionConstantFps,
+			"sessionMuted": sessionMuted
+		]
+		UserDefaults.standard.set(dict, forKey: hostSettingsKey(peerID))
+	}
+
+	/// Loads the per-host overlay/session settings for the given peer.
+	public static func loadForHost(_ peerID: String) {
+		guard let dict = UserDefaults.standard.dictionary(forKey: hostSettingsKey(peerID)) else { return }
+		if let v = dict["sessionResolutionX"] as? Int { sessionResolutionX = v }
+		if let v = dict["sessionResolutionY"] as? Int { sessionResolutionY = v }
+		if let v = dict["sessionBitrate"] as? Int { sessionBitrate = v }
+		if let v = dict["sessionConstantFps"] as? Bool { sessionConstantFps = v }
+		if let v = dict["sessionMuted"] as? Bool { sessionMuted = v }
+	}
+
 	public static func load()
 	{
 		//if UserDefaults.standard.exists(forKey:"renderer")

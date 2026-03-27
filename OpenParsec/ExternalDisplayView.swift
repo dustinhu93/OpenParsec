@@ -41,7 +41,9 @@ struct ExternalParsecWrapper: UIViewControllerRepresentable {
 	}
 	
 	func updateUIViewController(_ uiViewController: ExternalDisplayViewController, context: Context) {
-		// Update the external display size if needed
+		// Pass updated ParsecViewController reference so session relaunch works without
+		// recreating ExternalDisplayViewController (which would create a second GL context).
+		uiViewController.update(mainParsecVC: parsecViewController)
 		uiViewController.updateExternalDisplaySize()
 	}
 }
