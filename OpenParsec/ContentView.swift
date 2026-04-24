@@ -11,8 +11,7 @@ enum ViewType
 struct ContentView:View
 {
 	@State var curView:ViewType = .login
-	@StateObject private var externalDisplayManager = ExternalDisplayManager()
-
+	@ObservedObject private var externalDisplayManager = ExternalDisplayManager.shared
 
 	let defaultTransition = AnyTransition.move(edge:.trailing)
 

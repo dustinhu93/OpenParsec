@@ -8,8 +8,12 @@ class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         
-        // Only handle external displays
-        if windowScene.screen == UIScreen.main { return }
+        // Only handle real external display sessions, not regular app windows.
+        if #available(iOS 16, *) {
+            guard session.role == .windowExternalDisplayNonInteractive else { return }
+        } else {
+            guard windowScene.screen != UIScreen.main else { return }
+        }
         
         // Create external display content
         let externalView = ExternalDisplayView()

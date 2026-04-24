@@ -9,7 +9,7 @@ class SceneDelegate:UIResponder, UIWindowSceneDelegate
 	{
 		// Use this method to optionally configure and attach the UIWindow `window` to the provided UIWindowScene `scene`.
 		// If using a storyboard, the `window` property will automatically be initialized and attached to the scene.
-		// This delegate does not imply the connecting scene or session are new (see `application:configurationForConnectingSceneSession` instead).
+		// This delegate does not imply the connecting scene or session are new (see `application:configurationForConnectingSceneSession` instead)
 
 		// Create the SwiftUI view that provides the window contents.
 		let contentView = ContentView()
@@ -36,6 +36,9 @@ class SceneDelegate:UIResponder, UIWindowSceneDelegate
 	{
 		// Called when the scene has moved from an inactive state to an active state.
 		// Use this method to restart any tasks that were paused (or not yet started) when the scene was inactive.
+		if let windowScene = scene as? UIWindowScene {
+			ExternalDisplayManager.shared.updateWindowedState(for: windowScene)
+		}
 	}
 
 	func sceneWillResignActive(_ scene:UIScene)
@@ -55,5 +58,11 @@ class SceneDelegate:UIResponder, UIWindowSceneDelegate
 		// Called as the scene transitions from the foreground to the background.
 		// Use this method to save data, release shared resources, and store enough scene-specific state information
 		// to restore the scene back to its current state.
+	}
+
+	/// Called when the user resizes the window (iPadOS windowed mode).
+	@available(iOS 16.0, *)
+	func windowScene(_ windowScene: UIWindowScene, didUpdateEffectiveGeometry previousEffectiveGeometry: UIWindowScene.Geometry) {
+		ExternalDisplayManager.shared.updateWindowedState(for: windowScene)
 	}
 }

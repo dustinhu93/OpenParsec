@@ -2,9 +2,12 @@ import SwiftUI
 import Combine
 
 class ExternalDisplayManager: ObservableObject {
+	static let shared = ExternalDisplayManager()
+
 	@Published var isExternalDisplayConnected = false
+	@Published var isWindowed = false
 	@Published var externalDisplayBounds: CGRect = .zero
-	
+
 	private var externalWindow: UIWindow?
 	private var hostingController: UIHostingController<ExternalDisplayView>?
 	// Weak reference to the active session's VC so we can restore the stream on hot-plug.
@@ -14,6 +17,27 @@ class ExternalDisplayManager: ObservableObject {
 		setupNotifications()
 		checkForExistingDisplays()
 	}
+
+	// MARK: - Windowed mode
+
+	/// Called by SceneDelegate when the main app window's full-screen state changes.
+	func updateWindowedState(for windowScene: UIWindowScene) {
+		setWindowed(!windowScene.isFullScreen)
+	}
+
+	private func setWindowed(_ windowed: Bool) {
+		guard windowed != isWindowed else { return }
+		isWindowed = windowed
+		if windowed {
+			// App entered windowed mode — deactivate external display logic.
+			hideExternalDisplay()
+		} else {
+			// App returned to full screen — check for any connected external display.
+			checkForExistingDisplays()
+		}
+	}
+
+	// MARK: - Notifications
 	
 	private func setupNotifications() {
 		// Listen for scene connection/disconnection (iOS 13+)
@@ -22,19 +46,20 @@ class ExternalDisplayManager: ObservableObject {
 			object: nil,
 			queue: .main
 		) { [weak self] notification in
+			guard let self, !self.isWindowed else { return }
 			if let scene = notification.object as? UIWindowScene,
-			   scene.screen != UIScreen.main {
-				self?.handleExternalSceneConnect(scene)
+			   Self.isExternalDisplayScene(scene) {
+				self.handleExternalSceneConnect(scene)
 			}
 		}
-		
+
 		NotificationCenter.default.addObserver(
 			forName: UIScene.didDisconnectNotification,
 			object: nil,
 			queue: .main
 		) { [weak self] notification in
 			if let scene = notification.object as? UIWindowScene,
-			   scene.screen != UIScreen.main {
+			   Self.isExternalDisplayScene(scene) {
 				self?.handleExternalSceneDisconnect()
 			}
 		}
@@ -57,11 +82,21 @@ class ExternalDisplayManager: ObservableObject {
 		}
 	}
 	
+	/// Returns true only for scenes that represent a real physical external display.
+	/// On iOS 16+ we use the session role; on older iOS we fall back to screen comparison.
+	private static func isExternalDisplayScene(_ scene: UIWindowScene) -> Bool {
+		if #available(iOS 16, *) {
+			return scene.session.role == .windowExternalDisplayNonInteractive
+		} else {
+			return scene.screen != UIScreen.main
+		}
+	}
+
 	private func checkForExistingDisplays() {
-		// Check for existing external scenes
+		guard !isWindowed else { return }
 		if let windowScene = UIApplication.shared.connectedScenes
 			.compactMap({ $0 as? UIWindowScene })
-			.first(where: { $0.screen != UIScreen.main }) {
+			.first(where: { Self.isExternalDisplayScene($0) }) {
 			handleExternalSceneConnect(windowScene)
 		}
 	}
@@ -113,6 +148,7 @@ class ExternalDisplayManager: ObservableObject {
 		// knows to stop rendering on the internal display and hand off to the external one.
 		NotificationCenter.default.post(name: Notification.Name("ExternalDisplayDidBecomeActive"), object: nil)
 	}
+
 	public func configureExternalDisplayResolution(screen: UIScreen) {
 		let bounds = screen.bounds
 		let scale = screen.scale
@@ -149,8 +185,11 @@ class ExternalDisplayManager: ObservableObject {
 		DispatchQueue.main.async { [weak self] in
 			guard let self = self else { return }
 
-			// Track the active session so hot-plug can restore the stream automatically.
+			// Always track the active VC so hot-plug and windowed→full-screen transitions work.
 			self.activeParsecVC = parsecViewController
+
+			// Don't push stream to external display in windowed mode.
+			guard !self.isWindowed else { return }
 
 			if parsecViewController == nil {
 				// Session ended — show standby screen on external display.
@@ -163,7 +202,7 @@ class ExternalDisplayManager: ObservableObject {
 				hostingController.rootView = ExternalDisplayView(parsecViewController: parsecViewController)
 			} else if let windowScene = UIApplication.shared.connectedScenes
 				.compactMap({ $0 as? UIWindowScene })
-				.first(where: { $0.screen != UIScreen.main }) {
+				.first(where: { Self.isExternalDisplayScene($0) }) {
 				// External display reconnected or first stream — set up the window.
 				self.setupExternalDisplay(windowScene: windowScene)
 			}

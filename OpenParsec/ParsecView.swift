@@ -61,13 +61,18 @@ struct ParsecView:View
 {
 	var controller:ContentView?
 	@EnvironmentObject var externalDisplayManager: ExternalDisplayManager
-	
+	@Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+	// True only when the app occupies the full screen width (not Split View).
+	private var isFullScreen: Bool { horizontalSizeClass != .compact }
+
 	@State var showDCAlert:Bool = false
 	@State var DCAlertText:String = "Disconnected (reason unknown)"
 	@State var metricInfo:String = "Loading..."
 	
 	@State var hideOverlay:Bool = false
 	@State var showMenu:Bool = false
+	@State var mirrorOnInternal:Bool = false
 
 	@State var muted:Bool = false
 	@State var preferH265:Bool = true
@@ -97,7 +102,7 @@ struct ParsecView:View
 				.zIndex(1)
 				.prefersPersistentSystemOverlaysHidden()
 
-			if externalDisplayManager.isExternalDisplayConnected {
+			if externalDisplayManager.isExternalDisplayConnected && !mirrorOnInternal {
 				// Status overlay shown on the internal screen when feed is on external display.
 				// allowsHitTesting(false) passes all touches through to parsecViewController.
 				ExternalActiveOverlay(metricInfo: metricInfo)
@@ -130,7 +135,7 @@ struct ParsecView:View
 			{
 				// When the external display status overlay is shown, its two header rows
 				// occupy the top ~84pt. Push the icon below them to avoid overlap.
-				if externalDisplayManager.isExternalDisplayConnected {
+				if externalDisplayManager.isExternalDisplayConnected && !mirrorOnInternal {
 					Spacer().frame(height: 84)
 				}
 				if !hideOverlay
@@ -221,6 +226,15 @@ struct ParsecView:View
 								}
 							}
 
+							if externalDisplayManager.isExternalDisplayConnected {
+								Button(action: { mirrorOnInternal.toggle() })
+								{
+									Text("Internal: \(mirrorOnInternal ? "Stream" : "Trackpad")")
+										.padding(8)
+										.frame(maxWidth:.infinity)
+										.multilineTextAlignment(.center)
+								}
+							}
 							Button(action:toggleConstantFps)
 							{
 								Text("Constant FPS: \(constantFps ? "ON" : "OFF")")
