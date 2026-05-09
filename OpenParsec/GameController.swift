@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import UIKit
 import GameController
 import ParsecSDK
@@ -177,3 +178,4 @@ protocol InputManagerDelegate: AnyObject {
     func inputManager(_ manager: GamepadController, didConnect controller: GCController)
     func inputManager(_ manager: GamepadController, didDisconnect controller: GCController)
 }
+#endif

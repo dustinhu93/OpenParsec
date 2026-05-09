@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import SwiftUI
 
 struct ExternalDisplayView: View {
@@ -47,3 +48,4 @@ struct ExternalParsecWrapper: UIViewControllerRepresentable {
 		uiViewController.updateExternalDisplaySize()
 	}
 }
+#endif

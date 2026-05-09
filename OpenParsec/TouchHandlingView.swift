@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import ParsecSDK
 import UIKit
 
@@ -56,10 +57,11 @@ class TouchController
 	{
 
 
-		
+
 	}
 
 
 
-	
+
 }
+#endif

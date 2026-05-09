@@ -1,7 +1,10 @@
+#if !os(visionOS)
 import UIKit
+#endif
 import ParsecSDK
 
 class KeyCodeTranslators {
+#if !os(visionOS)
 	static func uiKeyCodeToInt(key: UIKeyboardHIDUsage) -> Int {
 		switch key {
 		case .keyboardErrorRollOver:
@@ -368,6 +371,7 @@ class KeyCodeTranslators {
 			return 0
 		}
 	}
+#endif
 
 	static func parsecKeyCodeTranslator(_ str:String) -> ParsecKeycode?
 	{
@@ -604,5 +608,5 @@ class KeyCodeTranslators {
 		
 		return (parsecKeycode, keyMod)
 	}
-	
+
 }

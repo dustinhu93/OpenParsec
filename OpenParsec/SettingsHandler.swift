@@ -11,6 +11,7 @@ struct SettingsHandler
 	public static var noOverlay:Bool = false
 	public static var hideStatusBar:Bool = true
 	public static var rightClickPosition:RightClickPosition = .firstFinger
+	public static var reverseScrollWheel:Bool = false
 
 	// The peer ID of the host currently connected (or most recently connected).
 	// Set by MainView before connecting so per-host settings can be saved on exit.
@@ -70,6 +71,8 @@ struct SettingsHandler
 			{ noOverlay = UserDefaults.standard.bool(forKey:"noOverlay") }
 		if UserDefaults.standard.exists(forKey:"hideStatusBar")
 		{ hideStatusBar = UserDefaults.standard.bool(forKey:"hideStatusBar") }
+		if UserDefaults.standard.exists(forKey:"reverseScrollWheel")
+			{ reverseScrollWheel = UserDefaults.standard.bool(forKey:"reverseScrollWheel") }
 		
 		if UserDefaults.standard.exists(forKey:"resolution") {
 			for res in ParsecResolution.resolutions {
@@ -92,6 +95,7 @@ struct SettingsHandler
 		UserDefaults.standard.set(noOverlay, forKey:"noOverlay")
 		UserDefaults.standard.set(resolution.desc, forKey:"resolution")
 		UserDefaults.standard.set(hideStatusBar, forKey: "hideStatusBar")
+		UserDefaults.standard.set(reverseScrollWheel, forKey: "reverseScrollWheel")
 	}
 }
 

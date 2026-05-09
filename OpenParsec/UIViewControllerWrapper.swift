@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import SwiftUI
 import UIKit
 
@@ -22,3 +23,4 @@ struct UIViewControllerWrapper<Wrapped:UIViewController>:UIViewControllerReprese
 		// No-op
 	}
 }
+#endif

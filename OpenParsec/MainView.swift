@@ -344,8 +344,13 @@ struct MainView:View
 						.edgesIgnoringSafeArea(.all)
 					VStack()
 					{
+						#if os(visionOS)
+						ActivityIndicator(isAnimating:$isConnecting, style:0, tint:0)
+							.padding()
+						#else
 						ActivityIndicator(isAnimating:$isConnecting, style:.large, tint:.white)
 							.padding()
+						#endif
 						Text("Requesting connection to \(connectingToName)...")
 							.multilineTextAlignment(.center)
 						Button(action:cancelConnection)
@@ -377,8 +382,13 @@ struct MainView:View
 						.edgesIgnoringSafeArea(.all)
 					VStack()
 					{
+						#if os(visionOS)
+						ActivityIndicator(isAnimating:$isRefreshing, style:0, tint:0)
+							.padding()
+						#else
 						ActivityIndicator(isAnimating:$isRefreshing, style:.large, tint:.white)
 							.padding()
+						#endif
 						Text("Refreshing hosts...")
 							.multilineTextAlignment(.center)
 					}

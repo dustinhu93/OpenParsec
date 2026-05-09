@@ -11,7 +11,9 @@ enum ViewType
 struct ContentView:View
 {
 	@State var curView:ViewType = .login
+	#if !os(visionOS)
 	@ObservedObject private var externalDisplayManager = ExternalDisplayManager.shared
+	#endif
 
 	let defaultTransition = AnyTransition.move(edge:.trailing)
 
@@ -27,15 +29,30 @@ struct ContentView:View
 					MainView(self)
 						.transition(defaultTransition)
 				case .parsec:
+					#if os(visionOS)
+					ParsecViewVisionOS(self)
+					#else
 					ParsecView(self)
-						.environmentObject(externalDisplayManager)  // Add this line
+						.environmentObject(externalDisplayManager)
+					#endif
 				case .test:
+					#if !os(visionOS)
 					TestView(self)
+					#else
+					EmptyView()
+					#endif
 			}
 		}
 		.onAppear(perform:initApp)
+		#if os(visionOS)
+		// During streaming use a plain black background (no glass, sharp corners).
+		// For login/main restore the glass panel look that .plain window style removes.
+		.background(curView == .parsec ? Color.black : Color.clear)
+		.glassBackgroundEffect(displayMode: curView == .parsec ? .never : .always)
+		#else
 		.background(Rectangle().fill(Color.black).edgesIgnoringSafeArea(.all))
-		.environmentObject(externalDisplayManager)  // Add this line
+		.environmentObject(externalDisplayManager)
+		#endif
 	}
 
 	func initApp()

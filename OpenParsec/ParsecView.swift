@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import SwiftUI
 import ParsecSDK
 import Foundation
@@ -463,3 +464,4 @@ private extension View {
 		}
 	}
 }
+#endif

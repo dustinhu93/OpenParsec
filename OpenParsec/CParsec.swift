@@ -1,7 +1,10 @@
 import ParsecSDK
 import SwiftUI
 import CoreGraphics
+import MetalKit
+#if !os(visionOS)
 import GLKit
+#endif
 
 class ParsecResolution : Hashable {
 	var width : Int
@@ -70,6 +73,7 @@ protocol ParsecService {
 	func getStatusEx(_ pcs: inout ParsecClientStatus) -> ParsecStatus
 	func setFrame(_ width: CGFloat, _ height: CGFloat, _ scale: CGFloat)
 	func renderGLFrame(timeout: UInt32)
+	@discardableResult func renderMetalFrame(commandQueue: inout MTLCommandQueue, texturePtr: inout UnsafeMutableRawPointer?, timeout: UInt32) -> ParsecStatus
 	func setMuted(_ muted: Bool)
 	func applyConfig()
 	func sendMouseMessage(_ button: ParsecMouseButton, _ x: Int32, _ y: Int32, _ pressed: Bool)
@@ -85,6 +89,7 @@ protocol ParsecService {
 	func sendWheelMsg(x: Int32, y: Int32)
 	func sendUserData(type: ParsecUserDataType, message: Data)
 	func updateHostVideoConfig()
+	func sendRawKeycode(_ code: UInt32, isOn: Bool)
 }
 
 class CParsec
@@ -150,6 +155,18 @@ class CParsec
 	{
 		parsecImpl.renderGLFrame(timeout: timeout)
 	}
+
+	@discardableResult
+	static func renderMetalFrame(commandQueue: inout MTLCommandQueue, texturePtr: inout UnsafeMutableRawPointer?, timeout: UInt32 = 16) -> ParsecStatus {
+		return parsecImpl.renderMetalFrame(commandQueue: &commandQueue, texturePtr: &texturePtr, timeout: timeout)
+	}
+
+#if os(visionOS)
+    @discardableResult
+    static func pollVideoFrame(timeout: UInt32 = 16, _ handler: @escaping (ParsecFrame, UnsafeRawPointer) -> Void) -> ParsecStatus {
+        return (parsecImpl as! ParsecSDKBridge).pollVideoFrame(timeout: timeout, handler)
+    }
+#endif
 	
 	static func setMuted(_ muted:Bool)
 	{
@@ -225,7 +242,11 @@ class CParsec
 	static func sendUserData(type: ParsecUserDataType, message: Data) {
 		parsecImpl.sendUserData(type: type, message: message)
 	}
-	
+
+	static func sendRawKeycode(_ code: UInt32, isOn: Bool) {
+		parsecImpl.sendRawKeycode(code, isOn: isOn)
+	}
+
 	static func getImpl() -> ParsecService {
 		return parsecImpl
 	}

@@ -1,3 +1,4 @@
+#if !os(visionOS)
 //
 //  ViewContainerPatch.swift
 //  OpenParsec
@@ -70,3 +71,4 @@ extension UIViewController {
 			  class: Self.self)
 	}
 }
+#endif

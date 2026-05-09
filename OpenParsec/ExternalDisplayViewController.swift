@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import UIKit
 import ParsecSDK
 
@@ -282,3 +283,4 @@ extension ExternalDisplayViewController: UIPointerInteractionDelegate {
 		return nil
 	}
 }
+#endif

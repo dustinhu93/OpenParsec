@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import UIKit
 import SwiftUI
 
@@ -19,3 +20,4 @@ struct ActivityIndicator: UIViewRepresentable
 		isAnimating ? uiView.startAnimating() : uiView.stopAnimating()
 	}
 }
+#endif

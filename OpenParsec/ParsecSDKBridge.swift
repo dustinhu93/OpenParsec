@@ -1,6 +1,29 @@
 import ParsecSDK
 import MetalKit
+#if !os(visionOS)
 import UIKit
+#endif
+
+#if os(visionOS)
+// C-compatible callback for ParsecClientPollFrame.
+// Cannot be a closure because C function pointers can't capture Swift context;
+// the opaque pointer carries the FramePollBox instead.
+private func parsecPollFrameC(
+    _ framePtr: UnsafePointer<ParsecFrame>?,
+    _ imagePtr: UnsafeRawPointer?,
+    _ opaquePtr: UnsafeMutableRawPointer?
+) {
+    guard let frame = framePtr?.pointee, let image = imagePtr, let opaque = opaquePtr else { return }
+    Unmanaged<FramePollBox>.fromOpaque(opaque).takeUnretainedValue()
+        .invoke(frame: frame, image: image)
+}
+
+final class FramePollBox {
+    let handler: (ParsecFrame, UnsafeRawPointer) -> Void
+    init(_ h: @escaping (ParsecFrame, UnsafeRawPointer) -> Void) { handler = h }
+    func invoke(frame: ParsecFrame, image: UnsafeRawPointer) { handler(frame, image) }
+}
+#endif
 
 enum RendererType:Int
 {
@@ -27,10 +50,16 @@ enum RightClickPosition:Int
 	case secondFinger
 }
 
+#if os(visionOS)
+struct KeyBoardKeyEvent {
+	var isPressBegin: Bool
+}
+#else
 struct KeyBoardKeyEvent {
 	var input: UIKey?
 	var isPressBegin: Bool
 }
+#endif
 
 class ParsecSDKBridge: ParsecService
 {
@@ -147,16 +176,30 @@ class ParsecSDKBridge: ParsecService
 	{
 		ParsecClientGLRenderFrame(_parsec, UInt8(DEFAULT_STREAM), nil, nil, timeout)
 	}
-	
-	/*static func renderMetalFrame(_ queue:inout MTLCommandQueue, _ texturePtr:UnsafeMutablePointer<UnsafeMutableRawPointer?>, timeout:UInt32 = 16) // timeout in ms, 16 == 60 FPS, 8 == 120 FPS, etc.
-	 {
-	 ParsecClientMetalRenderFrame(_parsec, UInt8(DEFAULT_STREAM), &queue, texturePtr, nil, nil, timeout)
-	 }*/
+
+	@discardableResult
+	func renderMetalFrame(commandQueue: inout MTLCommandQueue, texturePtr: inout UnsafeMutableRawPointer?, timeout: UInt32 = 16) -> ParsecStatus {
+		let cq: UnsafeMutableRawPointer? = Unmanaged.passUnretained(commandQueue).toOpaque()
+		return ParsecClientMetalRenderFrame(_parsec, UInt8(DEFAULT_STREAM),
+			cq, &texturePtr, nil, nil, timeout)
+	}
 	
 	func pollAudio(timeout:UInt32 = 16) // timeout in ms, 16 == 60 FPS, 8 == 120 FPS, etc.
 	{
 		ParsecClientPollAudio(_parsec, audio_cb, timeout, _audioPtr)
 	}
+
+#if os(visionOS)
+    // Delivers the next decoded video frame via callback. The image pointer is only
+    // valid for the duration of the callback — copy or upload to GPU before returning.
+    @discardableResult
+    func pollVideoFrame(timeout: UInt32 = 16, _ handler: @escaping (ParsecFrame, UnsafeRawPointer) -> Void) -> ParsecStatus {
+        let box = FramePollBox(handler)
+        return ParsecClientPollFrame(_parsec, UInt8(DEFAULT_STREAM),
+                                     parsecPollFrameC, timeout,
+                                     Unmanaged.passUnretained(box).toOpaque())
+    }
+#endif
 	
 	var getFirstCursor = false
 	var mousePositionRelative = false
@@ -309,11 +352,13 @@ class ParsecSDKBridge: ParsecService
 	
 	func sendMouseDelta(_ dx: Int32, _ dy: Int32) {
 		if mouseInfo.mousePositionRelative {
+			// Keep local overlay in sync even in relative mode.
+			mouseInfo.mouseX = ParsecSDKBridge.clamp(mouseInfo.mouseX + dx, minValue: 0, maxValue: Int32(clientWidth))
+			mouseInfo.mouseY = ParsecSDKBridge.clamp(mouseInfo.mouseY + dy, minValue: 0, maxValue: Int32(clientHeight))
 			sendMouseRelativeMove(dx, dy)
 		} else {
 			sendMousePosition(mouseInfo.mouseX + dx, mouseInfo.mouseY + dy)
 		}
-		
 	}
 	static func clamp<T>(_ value: T, minValue: T, maxValue: T) -> T where T : Comparable {
 		return min(max(value, minValue), maxValue)
@@ -419,15 +464,17 @@ class ParsecSDKBridge: ParsecService
 
 	func sendKeyboardMessage(event:KeyBoardKeyEvent)
 	{
+		#if !os(visionOS)
 		if event.input == nil {
 			return
 		}
-		
+
 		var keyboardMessagePress = ParsecMessage()
 		keyboardMessagePress.type = MESSAGE_KEYBOARD
 		keyboardMessagePress.keyboard.code = ParsecKeycode(UInt32(KeyCodeTranslators.uiKeyCodeToInt(key: event.input?.keyCode ?? UIKeyboardHIDUsage.keyboardErrorUndefined)))
 		keyboardMessagePress.keyboard.pressed = event.isPressBegin
 		ParsecClientSendMessage(_parsec, &keyboardMessagePress)
+		#endif
 	}
 	
 	func sendGameControllerButtonMessage(controllerId:UInt32, _ button:ParsecGamepadButton, pressed:Bool)
@@ -474,6 +521,14 @@ class ParsecSDKBridge: ParsecService
 		pmsg.mouseWheel.x = x
 		pmsg.mouseWheel.y = y
 		ParsecClientSendMessage(_parsec, &pmsg)
+	}
+
+	func sendRawKeycode(_ code: UInt32, isOn: Bool) {
+		var msg = ParsecMessage()
+		msg.type = MESSAGE_KEYBOARD
+		msg.keyboard.code = ParsecKeycode(rawValue: code)
+		msg.keyboard.pressed = isOn
+		ParsecClientSendMessage(_parsec, &msg)
 	}
 	
 	func startBackgroundTask(){

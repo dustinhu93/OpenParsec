@@ -1,3 +1,4 @@
+#if !os(visionOS)
 //import SwiftUI
 //import GLKit
 //
@@ -96,3 +97,4 @@ class ParsecGLKViewController : ParsecPlayground {
 
 
 }
+#endif

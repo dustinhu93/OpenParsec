@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import SwiftUI
 import Combine
 
@@ -208,6 +209,7 @@ class ExternalDisplayManager: ObservableObject {
 			}
 		}
 	}
-	
-	
+
+
 }
+#endif

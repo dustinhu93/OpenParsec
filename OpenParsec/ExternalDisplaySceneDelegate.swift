@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import UIKit
 import SwiftUI
 
@@ -42,3 +43,4 @@ class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
     }
 }
+#endif

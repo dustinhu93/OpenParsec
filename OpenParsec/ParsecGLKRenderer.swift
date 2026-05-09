@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import GLKit
 import ParsecSDK
 
@@ -65,3 +66,4 @@ class ParsecGLKRenderer: NSObject, GLKViewDelegate
 		// internal and external displays. No manual setNeedsDisplay() chaining needed.
 	}
 }
+#endif

@@ -1,3 +1,4 @@
+#if !os(visionOS)
 //
 //  PoinerRegion.swift
 //  OpenParsec
@@ -643,5 +644,6 @@ extension ParsecViewController : UIKeyInput, UITextInputTraits {
 			self.becomeFirstResponder()
 		}
 	}
-	
+
 }
+#endif

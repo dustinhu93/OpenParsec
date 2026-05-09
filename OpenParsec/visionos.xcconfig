@@ -1,0 +1,26 @@
+// visionOS Build Configuration
+// Apply this as the project-level base configuration for both Debug and Release.
+
+// Support both iOS and visionOS platforms
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator xros xrsimulator
+SUPPORTS_MACCATALYST = NO
+
+// Device families: 1=iPhone, 2=iPad, 7=visionOS
+TARGETED_DEVICE_FAMILY = 1,2,7
+
+// Framework search paths: use patched SDK for visionOS, original for iOS
+SYSTEM_FRAMEWORK_SEARCH_PATHS = $(PROJECT_DIR)/Frameworks
+SYSTEM_FRAMEWORK_SEARCH_PATHS[sdk=xros*] = $(PROJECT_DIR)/Frameworks/ParsecSDK-visionOS
+SYSTEM_FRAMEWORK_SEARCH_PATHS[sdk=xrsimulator*] = $(PROJECT_DIR)/Frameworks/ParsecSDK-visionOS-simulator
+
+// Link GLStubs library for visionOS (satisfies GL symbols in ParsecSDK)
+OTHER_LDFLAGS[sdk=xros*] = -L$(PROJECT_DIR)/Frameworks/GLStubs -lGLStubs
+OTHER_LDFLAGS[sdk=xrsimulator*] = -L$(PROJECT_DIR)/Frameworks/GLStubs-simulator -lGLStubs
+
+// visionOS deployment target
+XROS_DEPLOYMENT_TARGET = 1.0
+
+// Use visionOS-specific Info.plist (no UIKit scene manifest)
+INFOPLIST_FILE = OpenParsec/Info.plist
+INFOPLIST_FILE[sdk=xros*] = OpenParsec/Info-visionOS.plist
+INFOPLIST_FILE[sdk=xrsimulator*] = OpenParsec/Info-visionOS.plist

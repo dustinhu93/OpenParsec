@@ -88,8 +88,13 @@ struct LoginView:View
 					{
 						if isLoading
 						{
+							#if os(visionOS)
+							ActivityIndicator(isAnimating:$isLoading, style:0, tint:0)
+								.padding()
+							#else
 							ActivityIndicator(isAnimating:$isLoading, style:.large, tint:.white)
-							 .padding()
+								.padding()
+							#endif
 						 Text("Loading...")
 							 .multilineTextAlignment(.center)
 						}

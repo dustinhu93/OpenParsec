@@ -1,3 +1,4 @@
+#if !os(visionOS)
 //
 //  KeyBoardTest.swift
 //  OpenParsec
@@ -82,9 +83,9 @@ class KeyboardTestController:UIViewController
 	@objc func handlePan(_ gesture: UIPanGestureRecognizer){
 		print("PAN!")
 		setNeedsUpdateOfPrefersPointerLocked()
-		
+
 	}
-	
+
 }
 
-
+#endif

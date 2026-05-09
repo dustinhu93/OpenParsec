@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import UIKit
 
 @main
@@ -29,3 +30,4 @@ class AppDelegate:UIResponder, UIApplicationDelegate
 		CParsec.destroy()
 	}
 }
+#endif

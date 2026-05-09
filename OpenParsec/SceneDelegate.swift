@@ -1,3 +1,4 @@
+#if !os(visionOS)
 import UIKit
 import SwiftUI
 
@@ -66,3 +67,4 @@ class SceneDelegate:UIResponder, UIWindowSceneDelegate
 		ExternalDisplayManager.shared.updateWindowedState(for: windowScene)
 	}
 }
+#endif
