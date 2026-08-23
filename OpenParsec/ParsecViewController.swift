@@ -36,8 +36,90 @@ class ParsecViewController :UIViewController {
 	var keyboardHeight : CGFloat = 0.0
 	var isOnExternalDisplay: Bool = false
 	
+	// Tracks whether the app is currently requesting pointer lock.
+	// Set to false to release the cursor (e.g. when the overlay menu is open).
+	private var pointerLockPreferred = true
+
+	// Set to true by ParsecView.disableOverlay() / noOverlay. Prevents
+	// updateDefaultEscapeZone from re-enabling the zone after it was deliberately
+	// disabled for the session.
+	private var escapeZoneDisabled = false
+
+	// When true, inputView returns nil → system keyboard is shown.
+	// When false, inputView returns a zero-size UIView → becomeFirstResponder() is safe
+	// to call at any time without triggering keyboard display.
+	private var showingKeyboard = false
+
+	// Returning a non-nil inputView suppresses the system keyboard entirely.
+	// The responder still receives pressesBegan for physical keys — only the
+	// software keyboard panel is blocked. Set showingKeyboard = true and call
+	// reloadInputViews() to show the real keyboard on demand.
+	override var inputView: UIView? {
+		return showingKeyboard ? nil : UIView(frame: .zero)
+	}
+
 	override var prefersPointerLocked: Bool {
-		return true
+		return pointerLockPreferred
+	}
+
+	// Notified whenever the pointer-lock state changes. ParsecView uses this to
+	// reactively disable overlay hit-testing while the cursor is locked.
+	var onPointerLockChanged: ((Bool) -> Void)?
+
+	func setPointerLockPreferred(_ locked: Bool) {
+		guard pointerLockPreferred != locked else { return }
+		pointerLockPreferred = locked
+		gamePadController.isPointerLockRequested = locked
+		if locked {
+			gamePadController.resetVirtualCursor(to: hostCursorViewPosition())
+			// inputView returns a zero-size view so becomeFirstResponder() never triggers
+			// the software keyboard, regardless of gesture context.
+			becomeFirstResponder()
+			propagatePointerLockChain()
+		}
+		setNeedsUpdateOfPrefersPointerLocked()
+		onPointerLockChanged?(locked)
+	}
+
+	// Returns the host cursor's current position in view coordinates.
+	// Both the virtual cursor and host cursor receive identical deltas while locked,
+	// so seeding from this position keeps them aligned throughout the session.
+	// Falls back to view centre when no cursor data has arrived yet (fresh connect).
+	private func hostCursorViewPosition() -> CGPoint {
+		let mx = CGFloat(CParsec.mouseInfo.mouseX)
+		let my = CGFloat(CParsec.mouseInfo.mouseY)
+		let bounds = view.bounds
+		if mx == 0 && my == 0 {
+			return CGPoint(x: bounds.width / 2, y: bounds.height / 2)
+		}
+		// mouseX/Y are already in the view's coordinate space (Parsec uses the frame
+		// dimensions set via CParsec.setFrame, which matches view.bounds).
+		return CGPoint(
+			x: min(bounds.width,  max(0, mx)),
+			y: min(bounds.height, max(0, my))
+		)
+	}
+
+	/// Pass .zero to permanently disable escape detection for the session (overlay hidden).
+	/// Any other rect sets the zone directly.
+	func setEscapeZone(_ rect: CGRect) {
+		if rect == .zero { escapeZoneDisabled = true }
+		gamePadController.escapeZoneRect = rect
+	}
+
+	// Cmd+Option+L toggles cursor lock locally, before the key event reaches Parsec.
+	// UIKit dispatches UIKeyCommand matches first and does NOT call pressesBegan for them,
+	// so the host game never sees this combo. This is the only escape when the app window
+	// is on the external display and the cursor is captured by the stream.
+	override var keyCommands: [UIKeyCommand]? {
+		let cmd = UIKeyCommand(input: "l", modifierFlags: [.command, .alternate],
+		                       action: #selector(togglePointerLockShortcut))
+		cmd.discoverabilityTitle = "Toggle Cursor Lock"
+		return [cmd]
+	}
+
+	@objc private func togglePointerLockShortcut() {
+		setPointerLockPreferred(!pointerLockPreferred)
 	}
 	
 	override var prefersHomeIndicatorAutoHidden : Bool {
@@ -50,6 +132,10 @@ class ParsecViewController :UIViewController {
 		self.glkView = ParsecGLKViewController(viewController: self, updateImage: updateImage)
 		
 		self.gamePadController = GamepadController(viewController: self)
+		self.gamePadController.onPointerEscapeEdge = { [weak self] in
+			guard let self else { return }
+			setPointerLockPreferred(false)
+		}
 		self.touchController = TouchController(viewController: self)
 	}
 	
@@ -81,7 +167,7 @@ class ParsecViewController :UIViewController {
 		
 		u = UIImageView(frame: CGRect(x: 0,y: 0,width: 100, height: 100))
 		view.addSubview(u!)
-		
+
 		becomeFirstResponder()
 		setNeedsUpdateOfPrefersPointerLocked()
 		
@@ -153,7 +239,6 @@ class ParsecViewController :UIViewController {
 	
 	override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
 		super.viewWillTransition(to: size, with: coordinator)
-
 		// When an external display is active it owns the Parsec frame size.
 		// Ignore internal display rotation so the external feed is not resized.
 		guard !isOnExternalDisplay else { return }
@@ -163,6 +248,32 @@ class ParsecViewController :UIViewController {
 
 		self.glkView.updateSize(width: w, height: h)
 		CParsec.setFrame(w, h, UIScreen.main.scale)
+		coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+			guard let self else { return }
+			// Synchronise windowed state immediately after a resize (e.g. Stage Manager
+			// restore-to-floating). sceneDidBecomeActive only fires on focus changes, so
+			// without this call isWindowed stays stale and pointer lock isn't released.
+			if let windowScene = view.window?.windowScene {
+				ExternalDisplayManager.shared.updateWindowedState(for: windowScene)
+			}
+			updateDefaultEscapeZone()
+			// Reset the virtual cursor to a valid position in the new view bounds
+			// (the old position may be out of range after a resize or rotation).
+			gamePadController.resetVirtualCursor(to: hostCursorViewPosition())
+			// Re-propagate the pointer lock chain — UIKit resets it on layout changes.
+			if pointerLockPreferred {
+				propagatePointerLockChain()
+				setNeedsUpdateOfPrefersPointerLocked()
+			}
+		}
+	}
+
+	/// Re-propagates the pointer lock chain and asks the system to re-evaluate.
+	/// Call after any layout/windowed-state change to ensure the OS re-grants the lock.
+	func refreshPointerLock() {
+		guard pointerLockPreferred else { return }
+		propagatePointerLockChain()
+		setNeedsUpdateOfPrefersPointerLocked()
 	}
 
 	/// Called after an external display is unplugged to restore the GL frame to internal
@@ -178,7 +289,47 @@ class ParsecViewController :UIViewController {
 		glkView.viewDidAppear()
 		if let parent = parent {
 			parent.setChildForHomeIndicatorAutoHidden(self)
-			parent.setChildViewControllerForPointerLock(self)
+		}
+		propagatePointerLockChain()
+		// Set the zone BEFORE seeding the cursor so the in-zone fallback fires correctly.
+		updateDefaultEscapeZone()
+		gamePadController.resetVirtualCursor(to: hostCursorViewPosition())
+	}
+
+	// Top-left escape zone that covers the overlay icon.
+	// Zone is defined in SCREEN-COORDINATE points (~100pt square around the icon) and then
+	// scaled to view-coordinate units using the view-to-screen ratio. This keeps the zone
+	// tied to the actual icon area regardless of the Parsec stream resolution stored in
+	// view.bounds — a 15%-of-view-bounds zone was triggering for normal work on the left
+	// side of the stream because view.bounds can be much larger than the screen.
+	// ParsecView calls setEscapeZone(.zero) to disable it when the overlay is hidden.
+	private func updateDefaultEscapeZone() {
+		guard !escapeZoneDisabled else { return }
+		let bounds = view.bounds
+		let screen = view.window?.screen ?? UIScreen.main
+		let screenSize = screen.bounds.size
+		// Icon occupies ~80×80 screen pts (16pt padding + 48pt icon). Use 100pt as trigger
+		// margin; add 30pt height on external display where a spacer row sits above the icon.
+		let zoneScreenW: CGFloat = 100
+		let zoneScreenH: CGFloat = isOnExternalDisplay ? 130 : 100
+		// Scale the screen-pt zone into view-coordinate units.
+		let scaleX = bounds.width  / screenSize.width
+		let scaleY = bounds.height / screenSize.height
+		let zone = CGRect(x: 0, y: 0, width: zoneScreenW * scaleX, height: zoneScreenH * scaleY)
+		print("[Zone] updateDefaultEscapeZone → \(zone) viewBounds=\(bounds) screen=\(screenSize) externalDisplay=\(isOnExternalDisplay)")
+		gamePadController.escapeZoneRect = zone
+	}
+
+	// Walk every ancestor and wire each one to ask its child for pointer lock preference.
+	// Must be called on viewDidAppear AND every time lock is re-requested: the system
+	// resets the chain when lock is released, so re-walking is needed for each re-lock.
+	private func propagatePointerLockChain() {
+		var child: UIViewController = self
+		var cursor = self.parent
+		while let p = cursor {
+			p.setChildViewControllerForPointerLock(child)
+			child = p
+			cursor = p.parent
 		}
 	}
 
@@ -253,10 +404,12 @@ class ParsecViewController :UIViewController {
 
 	@objc private func externalDisplayDidBecomeActive() {
 		isOnExternalDisplay = true
+		updateDefaultEscapeZone()
 	}
 
 	@objc private func externalDisplayDidBecomeInactive() {
 		isOnExternalDisplay = false
+		updateDefaultEscapeZone()
 	}
 	
 }
@@ -358,7 +511,9 @@ extension ParsecViewController : UIGestureRecognizerDelegate {
 
 extension ParsecViewController : UIPointerInteractionDelegate {
 	func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
-		return UIPointerStyle.hidden()
+		// Hide cursor while locked (the Parsec remote cursor serves as feedback).
+		// Return nil while unlocked so the system cursor is visible and interactive.
+		return pointerLockPreferred ? UIPointerStyle.hidden() : nil
 	}
 
 
@@ -434,7 +589,7 @@ extension ParsecViewController : UIKeyInput, UITextInputTraits {
 	
 	// copied from moonlight https://github.com/moonlight-stream/moonlight-ios/blob/022352c1667788d8626b659d984a290aa5c25e17/Limelight/Input/StreamView.m#L393
 	override var inputAccessoryView: UIView? {
-		
+		guard showingKeyboard else { return nil }
 		if let keyboardAccessoriesView {
 			return keyboardAccessoriesView
 		}
@@ -632,15 +787,17 @@ extension ParsecViewController : UIKeyInput, UITextInputTraits {
 	}
 
 	@objc func doneTapped() {
-		// Resign first responder to dismiss the keyboard
-		resignFirstResponder()
+		showingKeyboard = false
+		reloadInputViews()
 	}
-	
+
 	@objc func showKeyboard() {
-		// Dispatch async so any button tap that triggered this call finishes
-		// resigning first responder before we claim it back.
-		DispatchQueue.main.async {
-			self.becomeFirstResponder()
+		DispatchQueue.main.async { [weak self] in
+			guard let self else { return }
+			self.showingKeyboard = true
+			self.reloadInputViews()
+			// Become first responder in case something else took it while the menu was open.
+			if !self.isFirstResponder { _ = self.becomeFirstResponder() }
 		}
 	}
 	

@@ -48,7 +48,15 @@ class ParsecGLKViewController : ParsecPlayground {
 	}
 
 	public func viewDidLoad() {
-		glkView = GLKView(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: UIScreen.main.bounds.height))
+		// Use the parent view's current bounds as the initial frame. Fall back to
+		// UIScreen.main.bounds when the view hasn't been laid out yet (zero size).
+		let initialBounds = viewController.view.bounds.isEmpty
+			? UIScreen.main.bounds
+			: viewController.view.bounds
+		glkView = GLKView(frame: initialBounds)
+		// Auto-resize with the parent so Stage Manager window moves/maximises
+		// update the GL viewport without requiring an explicit updateSize() call.
+		glkView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 		glkView.context = ParsecGLKViewController.sharedGLContext
 		glkView.enableSetNeedsDisplay = false
 		// Disable user interaction on the GLKView so that hover and touch events

@@ -73,7 +73,17 @@ struct ParsecView:View
 	@State var hideOverlay:Bool = false
 	@State var showMenu:Bool = false
 	@State var mirrorOnInternal:Bool = false
+	@State var cursorLocked:Bool = true
+	// Mirrors ParsecViewController.pointerLockPreferred, updated via onPointerLockChanged.
+	// While true, the overlay is non-interactive so locked-cursor clicks cannot hit the icon.
+	@State private var isPointerLocked: Bool = true
 
+	// True for 1s after zone-dwell fires. Prevents the spurious showMenu toggle that iOS
+	// generates (pointer-lock-release event bypasses allowsHitTesting) from relocking.
+	@State private var suppressShowMenuRelock = false
+
+	@State var scrollSensitivity: Float = SettingsHandler.scrollSensitivity
+	@State var scrollInverted:Bool = false
 	@State var muted:Bool = false
 	@State var preferH265:Bool = true
 	@State var constantFps = false
@@ -131,6 +141,16 @@ struct ParsecView:View
 			
 			ParsecStatusBar(showMenu: $showMenu, metricInfo: $metricInfo, showDCAlert: $showDCAlert, DCAlertText: $DCAlertText)
 
+			// Full-screen tap-to-dismiss layer. Sits above the stream (zIndex 1) but below
+			// the menu panel (zIndex 2), so tapping anywhere outside the menu panel closes it.
+			if showMenu {
+				Color.clear
+					.contentShape(Rectangle())
+					.onTapGesture { showMenu = false }
+					.zIndex(1.5)
+					.edgesIgnoringSafeArea(.all)
+			}
+
 			VStack(spacing: 0)
 			{
 				// When the external display status overlay is shown, its two header rows
@@ -163,6 +183,7 @@ struct ParsecView:View
 						.edgesIgnoringSafeArea(.all)
 						Spacer()
 					}
+					.allowsHitTesting(!isPointerLocked)
 				}
 				if showMenu
 				{
@@ -170,6 +191,13 @@ struct ParsecView:View
 					{
 						VStack(spacing:3)
 						{
+							Button(action: toggleCursorLock)
+							{
+								Text("Cursor: \(cursorLocked ? "Locked" : "Free")  ⌘⌥L")
+									.padding(8)
+									.frame(maxWidth:.infinity)
+									.multilineTextAlignment(.center)
+							}
 							Button(action:disableOverlay)
 							{
 								Text("Hide Overlay")
@@ -180,6 +208,25 @@ struct ParsecView:View
 							Button(action:toggleMute)
 							{
 								Text("Sound: \(muted ? "OFF" : "ON")")
+									.padding(8)
+									.frame(maxWidth:.infinity)
+									.multilineTextAlignment(.center)
+							}
+							Button(action:toggleScrollDirection)
+							{
+								Text("Scroll: \(scrollInverted ? "Inverted" : "Natural")")
+									.padding(8)
+									.frame(maxWidth:.infinity)
+									.multilineTextAlignment(.center)
+							}
+							Menu() {
+								ForEach([0.25, 0.5, 0.75, 1.0, 1.5, 2.0] as [Float], id: \.self) { v in
+									Button(v == 1.0 ? "1.0x (Default)" : "\(v)x") {
+										changeScrollSensitivity(v)
+									}
+								}
+							} label: {
+								Text("Scroll Speed: \(scrollSensitivity == 1.0 ? "1.0x" : String(format: "%.2gx", scrollSensitivity))")
 									.padding(8)
 									.frame(maxWidth:.infinity)
 									.multilineTextAlignment(.center)
@@ -273,15 +320,70 @@ struct ParsecView:View
 			Alert(title:Text(DCAlertText), dismissButton:.default(Text("Close"), action:disconnect))
 		}
 		.onAppear(perform:post)
+		.onChange(of: showMenu) { menuVisible in
+			// Release pointer lock while the overlay menu is open so the cursor
+			// is free to interact with the menu buttons. Re-lock when closed.
+			// isPointerLocked is updated reactively via onPointerLockChanged.
+			if !menuVisible && cursorLocked && !suppressShowMenuRelock {
+				parsecViewController.setPointerLockPreferred(true)
+			} else if menuVisible {
+				parsecViewController.setPointerLockPreferred(false)
+			}
+		}
+		.onChange(of: externalDisplayManager.isWindowed) { windowed in
+			// Pointer lock is not granted by iPadOS in Stage Manager / Split View.
+			// Release lock when entering windowed mode so the cursor is visible
+			// and the user understands the state. Re-acquire when returning to full-screen.
+			if windowed {
+				parsecViewController.setPointerLockPreferred(false)
+			} else if cursorLocked {
+				parsecViewController.setPointerLockPreferred(true)
+			}
+		}
 		.edgesIgnoringSafeArea(.all)
 	}
 	
 	func post()
 	{
+		// Keep isPointerLocked in sync with the VC's lock state so the overlay
+		// is non-interactive whenever the cursor is captured.
+		//
+		// When unlocking, delay the SwiftUI update by 350ms so the icon stays
+		// non-interactive long enough to absorb the synthetic UIKit pointer event
+		// that iOS generates on pointer-lock release. Without this delay, the icon
+		// receives a spurious tap immediately after zone-dwell fires, which toggles
+		// showMenu and then triggers an immediate relock via onChange(showMenu).
+		let lockBinding = $isPointerLocked
+		let suppressBinding = $suppressShowMenuRelock
+		var unlockDelayWork: DispatchWorkItem? = nil
+		parsecViewController.onPointerLockChanged = { locked in
+			if locked {
+				// Relock: cancel any pending unlock delay and apply immediately.
+				unlockDelayWork?.cancel()
+				unlockDelayWork = nil
+				DispatchQueue.main.async { lockBinding.wrappedValue = true }
+			} else {
+				// Unlock: suppress showMenu-triggered relocks for 1s to absorb the
+				// spurious icon tap that iOS synthesises on pointer-lock release.
+				suppressBinding.wrappedValue = true
+				DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+					suppressBinding.wrappedValue = false
+				}
+				// Also delay the visual unlock so the icon stays non-interactive
+				// during the suppress window.
+				unlockDelayWork?.cancel()
+				let work = DispatchWorkItem { lockBinding.wrappedValue = false }
+				unlockDelayWork = work
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+			}
+		}
+
 		CParsec.applyConfig()
 
 		muted = SettingsHandler.sessionMuted
 		CParsec.setMuted(muted)
+
+		scrollInverted = SettingsHandler.sessionScrollInverted
 
 		configureDisplayResolution()
 		getHostUserData()
@@ -308,7 +410,10 @@ struct ParsecView:View
 		}
 
 		hideOverlay = SettingsHandler.noOverlay
-		
+		if SettingsHandler.noOverlay {
+			parsecViewController.setEscapeZone(.zero)
+		}
+
 		// Update external display with stream
 		externalDisplayManager.updateVideoStream(parsecViewController)
 	}
@@ -333,16 +438,35 @@ struct ParsecView:View
 			"External Display Resolution" : "Client Resolution"
 	}
 	
+	func toggleCursorLock() {
+		cursorLocked.toggle()
+		parsecViewController.setPointerLockPreferred(cursorLocked)
+	}
+
 	func disableOverlay()
 	{
 		hideOverlay = true
 		showMenu = false
+		// No overlay icon = no zone to escape to; disable zone-dwell detection.
+		parsecViewController.setEscapeZone(.zero)
 	}
 	
 	func toggleMute()
 	{
 		muted.toggle()
 		CParsec.setMuted(muted)
+	}
+
+	func toggleScrollDirection()
+	{
+		scrollInverted.toggle()
+		SettingsHandler.sessionScrollInverted = scrollInverted
+	}
+
+	func changeScrollSensitivity(_ value: Float) {
+		scrollSensitivity = value
+		SettingsHandler.scrollSensitivity = value
+		SettingsHandler.save()
 	}
 	
 	func disconnect()
@@ -354,6 +478,7 @@ struct ParsecView:View
 			SettingsHandler.sessionBitrate = DataManager.model.bitrate
 			SettingsHandler.sessionConstantFps = DataManager.model.constantFps
 			SettingsHandler.sessionMuted = muted
+			SettingsHandler.sessionScrollInverted = scrollInverted
 			SettingsHandler.saveForHost(peerID)
 		}
 

@@ -8,6 +8,7 @@ struct SettingsHandler
 	public static var cursorMode:CursorMode = .touchpad
 	public static var cursorScale:Float = 0.5
 	public static var mouseSensitivity : Float = 1.0
+	public static var scrollSensitivity: Float = 1.0
 	public static var noOverlay:Bool = false
 	public static var hideStatusBar:Bool = true
 	public static var rightClickPosition:RightClickPosition = .firstFinger
@@ -29,6 +30,7 @@ struct SettingsHandler
 	public static var sessionBitrate: Int = 0
 	public static var sessionConstantFps: Bool = false
 	public static var sessionMuted: Bool = false
+	public static var sessionScrollInverted: Bool = false
 
 	/// Saves the current overlay/session settings as the per-host defaults for the given peer.
 	public static func saveForHost(_ peerID: String) {
@@ -37,7 +39,8 @@ struct SettingsHandler
 			"sessionResolutionY": sessionResolutionY,
 			"sessionBitrate": sessionBitrate,
 			"sessionConstantFps": sessionConstantFps,
-			"sessionMuted": sessionMuted
+			"sessionMuted": sessionMuted,
+			"sessionScrollInverted": sessionScrollInverted
 		]
 		UserDefaults.standard.set(dict, forKey: hostSettingsKey(peerID))
 	}
@@ -50,6 +53,7 @@ struct SettingsHandler
 		if let v = dict["sessionBitrate"] as? Int { sessionBitrate = v }
 		if let v = dict["sessionConstantFps"] as? Bool { sessionConstantFps = v }
 		if let v = dict["sessionMuted"] as? Bool { sessionMuted = v }
+		if let v = dict["sessionScrollInverted"] as? Bool { sessionScrollInverted = v }
 	}
 
 	public static func load()
@@ -66,6 +70,8 @@ struct SettingsHandler
 			{ cursorScale = UserDefaults.standard.float(forKey:"cursorScale") }
 		if UserDefaults.standard.exists(forKey:"mouseSensitivity")
 		{ mouseSensitivity = UserDefaults.standard.float(forKey:"mouseSensitivity") }
+		if UserDefaults.standard.exists(forKey:"scrollSensitivity")
+		{ scrollSensitivity = UserDefaults.standard.float(forKey:"scrollSensitivity") }
 		if UserDefaults.standard.exists(forKey:"noOverlay")
 			{ noOverlay = UserDefaults.standard.bool(forKey:"noOverlay") }
 		if UserDefaults.standard.exists(forKey:"hideStatusBar")
@@ -89,6 +95,7 @@ struct SettingsHandler
 		UserDefaults.standard.set(rightClickPosition.rawValue, forKey:"rightClickPosition")
 		UserDefaults.standard.set(cursorScale, forKey:"cursorScale")
 		UserDefaults.standard.set(mouseSensitivity, forKey: "mouseSensitivity")
+		UserDefaults.standard.set(scrollSensitivity, forKey: "scrollSensitivity")
 		UserDefaults.standard.set(noOverlay, forKey:"noOverlay")
 		UserDefaults.standard.set(resolution.desc, forKey:"resolution")
 		UserDefaults.standard.set(hideStatusBar, forKey: "hideStatusBar")
