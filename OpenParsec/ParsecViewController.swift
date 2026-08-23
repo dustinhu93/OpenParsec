@@ -286,8 +286,9 @@ extension ParsecViewController : UIGestureRecognizerDelegate {
 				let position = gestureRecognizer.location(in: gestureRecognizer.view)
 				CParsec.sendMousePosition(Int32(position.x), Int32(position.y))
 			} else {
-				let delta = gestureRecognizer.velocity(in: gestureRecognizer.view)
-				CParsec.sendMouseDelta(Int32(Float(delta.x) / 60 * SettingsHandler.mouseSensitivity), Int32(Float(delta.y) / 60 * SettingsHandler.mouseSensitivity))
+				let delta = gestureRecognizer.translation(in: gestureRecognizer.view)
+				gestureRecognizer.setTranslation(.zero, in: gestureRecognizer.view)
+				CParsec.sendMouseDelta(Int32(Float(delta.x) * SettingsHandler.mouseSensitivity), Int32(Float(delta.y) * SettingsHandler.mouseSensitivity))
 			}
 
 			

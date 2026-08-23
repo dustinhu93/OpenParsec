@@ -271,8 +271,9 @@ class ParsecMetalRendererVisionOS: NSObject, MTKViewDelegate {
         let scale = CGFloat(SettingsHandler.cursorScale)
         let w = CGFloat(info.cursorWidth) * scale
         let h = CGFloat(info.cursorHeight) * scale
-        let x = CGFloat(info.mouseX) - CGFloat(info.cursorHotX) * scale
-        let y = CGFloat(info.mouseY) - CGFloat(info.cursorHotY) * scale
+        let (ix, iy) = CParsec.interpolatedMousePosition(at: CACurrentMediaTime())
+        let x = ix - CGFloat(info.cursorHotX) * scale
+        let y = iy - CGFloat(info.cursorHotY) * scale
         cursorView.frame = CGRect(x: x, y: y, width: w, height: h)
         if cursorView.isHidden { cursorView.isHidden = false }
     }

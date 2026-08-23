@@ -1,5 +1,6 @@
 import ParsecSDK
 import MetalKit
+import QuartzCore
 #if !os(visionOS)
 import UIKit
 #endif
@@ -203,6 +204,43 @@ class ParsecSDKBridge: ParsecService
 	
 	var getFirstCursor = false
 	var mousePositionRelative = false
+
+	private var _mouseMoveCount: Int = 0
+	private var _mouseWindowStart: Double = 0
+	private(set) var mousePollingHz: Int = 0
+
+	// Snapshot of position just before the last hardware event, plus its timestamp.
+	// Used by the cursor overlay to interpolate between 45Hz hardware events at 90Hz draw rate.
+	private(set) var prevMouseX: Int32 = 0
+	private(set) var prevMouseY: Int32 = 0
+	private(set) var mouseEventTimestamp: Double = 0
+
+	private var _mouseDeltaAccumX: Float = 0
+	private var _mouseDeltaAccumY: Float = 0
+
+	// Accepts float deltas and accumulates fractional remainders so no sub-pixel
+	// motion is silently dropped by Int32 truncation between hardware reports.
+	func sendMouseDeltaFloat(_ dx: Float, _ dy: Float) {
+		_mouseDeltaAccumX += dx
+		_mouseDeltaAccumY += dy
+		let ix = Int32(_mouseDeltaAccumX)
+		let iy = Int32(_mouseDeltaAccumY)
+		_mouseDeltaAccumX -= Float(ix)
+		_mouseDeltaAccumY -= Float(iy)
+		sendMouseDelta(ix, iy)
+	}
+
+	private func trackMouseMoveEvent() {
+		let now = CACurrentMediaTime()
+		if _mouseWindowStart == 0 { _mouseWindowStart = now }
+		_mouseMoveCount += 1
+		let elapsed = now - _mouseWindowStart
+		if elapsed >= 1.0 {
+			mousePollingHz = Int(Double(_mouseMoveCount) / elapsed)
+			_mouseMoveCount = 0
+			_mouseWindowStart = now
+		}
+	}
 	
 	func pollEvent(timeout:UInt32 = 16) // timeout in ms, 16 == 60 FPS, 8 == 120 FPS, etc.
 	{
@@ -352,7 +390,9 @@ class ParsecSDKBridge: ParsecService
 	
 	func sendMouseDelta(_ dx: Int32, _ dy: Int32) {
 		if mouseInfo.mousePositionRelative {
-			// Keep local overlay in sync even in relative mode.
+			prevMouseX = mouseInfo.mouseX
+			prevMouseY = mouseInfo.mouseY
+			mouseEventTimestamp = CACurrentMediaTime()
 			mouseInfo.mouseX = ParsecSDKBridge.clamp(mouseInfo.mouseX + dx, minValue: 0, maxValue: Int32(clientWidth))
 			mouseInfo.mouseY = ParsecSDKBridge.clamp(mouseInfo.mouseY + dy, minValue: 0, maxValue: Int32(clientHeight))
 			sendMouseRelativeMove(dx, dy)
@@ -366,6 +406,10 @@ class ParsecSDKBridge: ParsecService
 	
 	func sendMousePosition(_ x:Int32, _ y:Int32)
 	{
+		trackMouseMoveEvent()
+		prevMouseX = mouseInfo.mouseX
+		prevMouseY = mouseInfo.mouseY
+		mouseEventTimestamp = CACurrentMediaTime()
 		mouseInfo.mouseX = ParsecSDKBridge.clamp(x, minValue: 0, maxValue: Int32(self.clientWidth))
 		mouseInfo.mouseY = ParsecSDKBridge.clamp(y, minValue: 0, maxValue: Int32(self.clientHeight))
 		var motionMessage = ParsecMessage()
@@ -374,9 +418,10 @@ class ParsecSDKBridge: ParsecService
 		motionMessage.mouseMotion.y = y
 		ParsecClientSendMessage(_parsec, &motionMessage)
 	}
-	
+
 	func sendMouseRelativeMove(_ dx:Int32, _ dy:Int32)
 	{
+		trackMouseMoveEvent()
 		var motionMessage = ParsecMessage()
 		motionMessage.type = MESSAGE_MOUSE_MOTION
 		motionMessage.mouseMotion.x = dx

@@ -124,8 +124,8 @@ class GamepadControllerVisionOS: ObservableObject {
             }
             mouse.mouseInput?.mouseMovedHandler = { _, v, v2 in
                 guard PointerLock.isLocked else { return }
-                CParsec.sendMouseDelta(Int32(v / 1.25 * SettingsHandler.mouseSensitivity),
-                                       Int32(-v2 / 1.25 * SettingsHandler.mouseSensitivity))
+                CParsec.sendMouseDeltaFloat(v / 1.25 * SettingsHandler.mouseSensitivity,
+                                           -v2 / 1.25 * SettingsHandler.mouseSensitivity)
                 // Re-assert pointer lock on every move event — races against visionOS
                 // dropping the lock. GCMouse callbacks may be on a background thread.
                 DispatchQueue.main.async {

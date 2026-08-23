@@ -182,7 +182,7 @@ struct ParsecViewVisionOS: View {
             return
         }
         let str = String.fromBuffer(&pcs.decoder.0.name.0, length: 16)
-        metricInfo = "Decode \(String(format: "%.2f", pcs.`self`.metrics.0.decodeLatency))ms  Encode \(String(format: "%.2f", pcs.`self`.metrics.0.encodeLatency))ms  Network \(String(format: "%.2f", pcs.`self`.metrics.0.networkLatency))ms  Bitrate \(String(format: "%.2f", pcs.`self`.metrics.0.bitrate))Mbps  \(pcs.decoder.0.h265 ? "H265" : "H264") \(pcs.decoder.0.width)x\(pcs.decoder.0.height) \(pcs.decoder.0.color444 ? "4:4:4" : "4:2:0") \(str)"
+        metricInfo = "Decode \(String(format: "%.2f", pcs.`self`.metrics.0.decodeLatency))ms  Encode \(String(format: "%.2f", pcs.`self`.metrics.0.encodeLatency))ms  Network \(String(format: "%.2f", pcs.`self`.metrics.0.networkLatency))ms  Bitrate \(String(format: "%.2f", pcs.`self`.metrics.0.bitrate))Mbps  \(pcs.decoder.0.h265 ? "H265" : "H264") \(pcs.decoder.0.width)x\(pcs.decoder.0.height) \(pcs.decoder.0.color444 ? "4:4:4" : "4:2:0") \(str)  Mouse \(CParsec.mousePollingHz)Hz"
         let newW = Int(pcs.decoder.0.width), newH = Int(pcs.decoder.0.height)
         if newW > 0 && newH > 0 && (newW != streamWidth || newH != streamHeight) {
             streamWidth = newW

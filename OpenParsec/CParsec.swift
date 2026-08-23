@@ -111,8 +111,26 @@ class CParsec
 	public static var mouseInfo: MouseInfo {
 		return parsecImpl.mouseInfo
 	}
-	
-	
+
+	public static var mousePollingHz: Int {
+		return (parsecImpl as? ParsecSDKBridge)?.mousePollingHz ?? 0
+	}
+
+	// Returns the cursor position interpolated between the last two hardware events.
+	// Pass CACurrentMediaTime() as `now`. Falls back to the raw position when no
+	// movement has been received yet or the hardware interval is unknown.
+	public static func interpolatedMousePosition(at now: Double) -> (x: CGFloat, y: CGFloat) {
+		guard let bridge = parsecImpl as? ParsecSDKBridge, bridge.mouseEventTimestamp > 0 else {
+			let info = parsecImpl.mouseInfo
+			return (CGFloat(info.mouseX), CGFloat(info.mouseY))
+		}
+		let hz = bridge.mousePollingHz > 0 ? Double(bridge.mousePollingHz) : 45.0
+		let interval = 1.0 / hz
+		let alpha = min((now - bridge.mouseEventTimestamp) / interval, 1.0)
+		let x = CGFloat(bridge.prevMouseX) + alpha * CGFloat(bridge.mouseInfo.mouseX - bridge.prevMouseX)
+		let y = CGFloat(bridge.prevMouseY) + alpha * CGFloat(bridge.mouseInfo.mouseY - bridge.prevMouseY)
+		return (x, y)
+	}
 
 	static var parsecImpl: ParsecService!
 
@@ -199,6 +217,10 @@ class CParsec
 	
 	static func sendMouseDelta(_ dx: Int32, _ dy: Int32) {
 		parsecImpl.sendMouseDelta(dx, dy)
+	}
+
+	static func sendMouseDeltaFloat(_ dx: Float, _ dy: Float) {
+		(parsecImpl as? ParsecSDKBridge)?.sendMouseDeltaFloat(dx, dy)
 	}
 
 	static func sendMousePosition(_ x:Int32, _ y:Int32)
