@@ -7,6 +7,7 @@
 
 import Foundation
 import UIKit
+import GameController
 import ParsecSDK
 
 
@@ -62,9 +63,36 @@ class ParsecViewController :UIViewController {
 		return pointerLockPreferred
 	}
 
-	// Notified whenever the pointer-lock state changes. ParsecView uses this to
+	// Notified whenever the effective pointer-lock state changes. ParsecView uses this to
 	// reactively disable overlay hit-testing while the cursor is locked.
 	var onPointerLockChanged: ((Bool) -> Void)?
+
+	// Last value sent through onPointerLockChanged, so duplicates are not reported.
+	private var lastReportedPointerLock: Bool?
+
+	/// True only when the cursor is really captured: the app asks for the lock, the system
+	/// granted it to this scene, and a mouse or trackpad is connected. On iPhone (no pointer
+	/// lock) or with touch only, this stays false so the overlay icon remains tappable.
+	var isPointerEffectivelyLocked: Bool {
+		guard pointerLockPreferred else { return false }
+		let sceneLocked = viewIfLoaded?.window?.windowScene?.pointerLockState?.isLocked ?? false
+		return sceneLocked && !GCMouse.mice().isEmpty
+	}
+
+	/// Records the current effective lock state without notifying; used for the initial sync.
+	@discardableResult
+	func syncPointerLockState() -> Bool {
+		let locked = isPointerEffectivelyLocked
+		lastReportedPointerLock = locked
+		return locked
+	}
+
+	@objc private func reportPointerLockState() {
+		let locked = isPointerEffectivelyLocked
+		guard locked != lastReportedPointerLock else { return }
+		lastReportedPointerLock = locked
+		onPointerLockChanged?(locked)
+	}
 
 	func setPointerLockPreferred(_ locked: Bool) {
 		guard pointerLockPreferred != locked else { return }
@@ -78,7 +106,7 @@ class ParsecViewController :UIViewController {
 			propagatePointerLockChain()
 		}
 		setNeedsUpdateOfPrefersPointerLocked()
-		onPointerLockChanged?(locked)
+		reportPointerLockState()
 	}
 
 	// Returns the host cursor's current position in view coordinates.
@@ -234,7 +262,23 @@ class ParsecViewController :UIViewController {
 			name: Notification.Name("ExternalDisplayDidBecomeInactive"),
 			object: nil
 		)
-		
+
+		// Re-evaluate the effective lock when the system grants or releases pointer lock,
+		// or when a mouse/trackpad comes or goes.
+		for name in [UIPointerLockState.didChangeNotification,
+		             NSNotification.Name.GCMouseDidConnect,
+		             NSNotification.Name.GCMouseDidDisconnect] {
+			NotificationCenter.default.addObserver(
+				self,
+				selector: #selector(pointerLockEnvironmentChanged),
+				name: name,
+				object: nil
+			)
+		}
+	}
+
+	@objc private func pointerLockEnvironmentChanged() {
+		DispatchQueue.main.async { [weak self] in self?.reportPointerLockState() }
 	}
 	
 	override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {

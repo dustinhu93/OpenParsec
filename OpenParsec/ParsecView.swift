@@ -74,9 +74,11 @@ struct ParsecView:View
 	@State var showMenu:Bool = false
 	@State var mirrorOnInternal:Bool = false
 	@State var cursorLocked:Bool = true
-	// Mirrors ParsecViewController.pointerLockPreferred, updated via onPointerLockChanged.
+	// Mirrors ParsecViewController.isPointerEffectivelyLocked, updated via onPointerLockChanged.
 	// While true, the overlay is non-interactive so locked-cursor clicks cannot hit the icon.
-	@State private var isPointerLocked: Bool = true
+	// Starts false: on iPhone or touch-only devices the cursor is never captured, and the
+	// icon must stay tappable with a finger.
+	@State private var isPointerLocked: Bool = false
 
 	// True for 1s after zone-dwell fires. Prevents the spurious showMenu toggle that iOS
 	// generates (pointer-lock-release event bypasses allowsHitTesting) from relocking.
@@ -377,6 +379,8 @@ struct ParsecView:View
 				DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
 			}
 		}
+		// Initial sync: the view controller may not be locked (or even in a window) yet.
+		lockBinding.wrappedValue = parsecViewController.syncPointerLockState()
 
 		CParsec.applyConfig()
 
